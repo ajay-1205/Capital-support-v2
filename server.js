@@ -41,10 +41,20 @@ async function initDb() {
   const schema = fs.readFileSync(join(process.cwd(), 'db', 'schema.sql'), 'utf8');
 
   // Run each statement individually (pg doesn't return multi-statement results nicely)
+  // Strip inline comment lines (-- ...) and PRAGMA (SQLite-only) from each block
   const statements = schema
     .split(';')
     .map(s => s.trim())
-    .filter(s => s.length > 0 && !s.startsWith('--') && !s.startsWith('PRAGMA'));
+    .map(s => s
+      .split('\n')
+      .filter(line => {
+        const t = line.trim();
+        return t.length === 0 || (!t.startsWith('--') && !t.startsWith('PRAGMA'));
+      })
+      .join('\n')
+      .trim()
+    )
+    .filter(s => s.length > 0);
 
   for (const stmt of statements) {
     try {
