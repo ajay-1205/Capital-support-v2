@@ -7,6 +7,9 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT UNIQUE NOT NULL,
   name TEXT,
   password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user',           -- 'user' or 'admin'
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  verification_token TEXT,
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 

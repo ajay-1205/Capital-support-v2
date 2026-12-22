@@ -4,8 +4,6 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Capital Support — Loan Management</title>
-<link rel="icon" type="image/png" href="CS-logo-Photoroom.png" />
-<link rel="shortcut icon" href="CS-logo-Photoroom.png" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
@@ -24,6 +22,8 @@
     --danger-pale: #fef2f2;
     --warning: #d97706;
     --warning-pale: #fffbeb;
+    --admin: #7c3aed;
+    --admin-pale: #f3e8ff;
     --radius: 8px;
     --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
     --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
@@ -63,7 +63,9 @@
   }
   .brand-mark {
     width: 30px; height: 30px; border-radius: 6px;
-    object-fit: contain;
+    background: linear-gradient(135deg, var(--accent), #7c3aed);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 1rem;
   }
   .topbar-right { display: flex; align-items: center; gap: 1rem; }
   .user-chip {
@@ -76,6 +78,7 @@
     background: var(--accent); color: #fff; display: flex; align-items: center;
     justify-content: center; font-weight: 600; font-size: 0.85rem;
   }
+  .avatar.admin { background: var(--admin); }
   .btn-logout {
     background: transparent; border: 1px solid var(--border); border-radius: var(--radius);
     padding: 0.5rem 1rem; font-size: 0.875rem; color: var(--ink); cursor: pointer;
@@ -119,10 +122,12 @@
   }
   .nav-item:hover { background: var(--paper); color: var(--ink); }
   .nav-item.active { background: var(--accent-pale); color: var(--accent); }
+  .nav-item.admin-active { background: var(--admin-pale); color: var(--admin); }
   .nav-item .nav-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%;
     background: var(--muted-light); opacity: 0; }
   .nav-item.active .nav-dot { opacity: 1; background: var(--accent); }
-  .sidebar-footer { margin-top: auto; padding: 1rem; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted-light); }
+  .nav-item.admin-active .nav-dot { opacity: 1; background: var(--admin); }
+  .sidebar-footer { padding: 1rem; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted-light); }
 
   /*───── pages ─────*/
   .page { display: none; }
@@ -173,6 +178,8 @@
   .btn-secondary:hover:not(:disabled) { background: #f1f5f9; }
   .btn-danger { background: var(--danger-pale); color: var(--danger); border-color: transparent; }
   .btn-danger:hover:not(:disabled) { background: #fee2e2; }
+  .btn-admin { background: var(--admin-pale); color: var(--admin); border-color: transparent; }
+  .btn-admin:hover:not(:disabled) { background: #e9d5ff; }
   .btn-sm { font-size: 0.8rem; padding: 0.4rem 0.75rem; }
   .btn-group { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
@@ -194,6 +201,10 @@
   .badge-open { background: var(--accent-pale); color: var(--accent); }
   .badge-closed { background: #f0fdf4; color: var(--success); }
   .badge-pending { background: var(--warning-pale); color: var(--warning); }
+  .badge-verified { background: #f0fdf4; color: var(--success); }
+  .badge-unverified { background: var(--warning-pale); color: var(--warning); }
+  .badge-role-admin { background: var(--admin-pale); color: var(--admin); }
+  .badge-role-user { background: var(--paper); color: var(--muted); }
   .money { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
   .text-muted { color: var(--muted); }
   .text-danger { color: var(--danger); font-size: 0.8rem; }
@@ -243,9 +254,11 @@
     font-size: 0.875rem; color: var(--ink); animation: toastIn 0.25s ease; min-width: 300px; }
   .toast.error { border-left-color: var(--danger); }
   .toast.warn { border-left-color: var(--warning); }
+  .toast.admin { border-left-color: var(--admin); }
   .toast-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
   .toast.error .toast-dot { background: var(--danger); }
   .toast.warn .toast-dot { background: var(--warning); }
+  .toast.admin .toast-dot { background: var(--admin); }
   @keyframes toastIn { from { transform: translateX(120%); opacity: 0; } to { transform: none; opacity: 1; } }
 
   /*───── misc ─────*/
@@ -259,6 +272,17 @@
   .loading-bar { position: fixed; left: 0; top: 0; height: 3px; background: var(--accent);
     width: 0%; z-index: 101; transition: width 0.2s; }
   .hidden { display: none !important; }
+  .verification-box {
+    background: var(--warning-pale); border: 1px solid var(--border);
+    border-left: 4px solid var(--warning); border-radius: var(--radius);
+    padding: 1rem; margin-bottom: 1rem;
+  }
+  .verification-box.admin { border-left-color: var(--admin); background: var(--admin-pale); }
+  .token-display {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 0.75rem; font-family: var(--font-mono, monospace); font-size: 0.85rem;
+    word-break: break-all; margin-top: 0.5rem;
+  }
 </style>
 </head>
 <body>
@@ -317,6 +341,17 @@
             </div>
             <button class="btn btn-primary" id="btn-register" style="width: 100%; margin-top: 0.5rem;">Create account</button>
           </form>
+          <div id="register-verify-box" class="verification-box" style="display:none; margin-top:1rem">
+            <div style="font-weight:600; margin-bottom:0.5rem;">&#128271; Verify your email</div>
+            <div style="font-size:0.875rem; color:var(--muted); margin-bottom:0.5rem;">
+              A verification token has been generated. Use it to verify your email:
+            </div>
+            <div class="token-display" id="register-verify-token"></div>
+            <div style="margin-top:0.75rem">
+              <input id="verify-token-input" type="text" placeholder="Paste verification token" class="field-input" style="width:100%; padding:0.6rem 0.8rem; border:1px solid var(--border); border-radius:var(--radius); font-family:inherit;" />
+              <button class="btn btn-primary btn-sm" style="margin-top:0.5rem; width:100%" onclick="verifyEmailFromRegister()">Verify Email</button>
+            </div>
+          </div>
           <p style="margin-top: 1.25rem; font-size: 0.875rem; color: var(--muted);">
             Already have an account? <span id="go-login" style="color: var(--accent); cursor: pointer; text-decoration: underline;">Sign in</span>
           </p>
@@ -332,7 +367,7 @@
     <div class="topbar-left">
       <button class="menu-btn" id="menu-btn" aria-label="Toggle menu">☰</button>
       <div class="brand">
-        <img class="brand-mark" src="CS-logo-Photoroom.png" alt="Capital Support logo" />
+        <div class="brand-mark">CS</div>
         <div>Capital Support</div>
       </div>
     </div>
@@ -340,6 +375,7 @@
       <div class="user-chip">
         <div class="avatar" id="avatar">U</div>
         <span id="user-name">User</span>
+        <span id="user-role-badge" style="font-size:0.7rem; font-weight:600; margin-left:0.4rem; padding:0.1rem 0.5rem; border-radius:10px; background:var(--border); color:var(--muted);">user</span>
       </div>
       <button class="btn-logout" id="btn-logout">Sign out</button>
     </div>
@@ -353,8 +389,10 @@
           <li><button class="nav-item" id="nav-customers" onclick="showPage('customers')">👥 Customers</button></li>
           <li><button class="nav-item" id="nav-loans" onclick="showPage('loans')">💰 Loans</button></li>
           <li><button class="nav-item" id="nav-payments" onclick="showPage('payments')">💳 Payments</button></li>
+          <li id="admin-nav-item" style="display:none"><button class="nav-item" id="nav-admin" onclick="showPage('admin')">🛡️ Admin</button></li>
+          <li id="verify-nav-item" style="display:none"><button class="nav-item" id="nav-verify" onclick="showPage('verify')">&#128271; Verify Email</button></li>
         </ul>
-        <div class="sidebar-footer">Capital Support v1.0<br>Secure loan management</div>
+        <div class="sidebar-footer">Capital Support v2<br>Secure loan management</div>
       </div>
     </aside>
     <div class="mobile-backdrop" id="mobile-backdrop" onclick="toggleSidebar(false)"></div>
@@ -385,16 +423,6 @@
           <div class="stat-card">
             <div class="stat-row"><div class="stat-label">Outstanding</div><div class="stat-delta neg" id="delta-outstanding">₹0</div></div>
             <div class="stat-value" id="stat-outstanding">₹0</div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header"><div class="card-title">Recent Activity</div></div>
-          <div class="card-body">
-            <div class="empty"><div class="empty-icon">📭</div><div>No activity yet. Add a customer and create a loan to get started.</div></div>
-            <table id="activity-table" class="hidden">
-              <thead><tr><th>Time</th><th>Action</th><th>Details</th></tr></thead>
-              <tbody id="activity-body"></tbody>
-            </table>
           </div>
         </div>
       </section>
@@ -479,6 +507,70 @@
           </div>
         </div>
       </section>
+
+      <!-- Verify Email -->
+      <section class="page" id="page-verify">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Verify Email</div>
+            <div class="page-sub">Verify your email address to unlock all features</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <div class="verification-box" id="verify-status-box" style="display:none">
+              <div id="verify-status-message"></div>
+            </div>
+            <div class="field">
+              <label>Verification Token</label>
+              <input id="verify-token" type="text" placeholder="Paste your verification token" />
+              <span class="field-error" id="verify-error"></span>
+            </div>
+            <button class="btn btn-primary" onclick="verifyEmail()">Verify Email</button>
+            <button class="btn btn-secondary" onclick="resendVerification()" style="margin-left:0.5rem">Resend Token</button>
+            <p style="margin-top:1rem; font-size:0.875rem; color:var(--muted)">
+              Check your email (or the registration success page) for your verification token.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Admin -->
+      <section class="page" id="page-admin">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Admin Panel</div>
+            <div class="page-sub">Manage all users, verify emails, and edit any customer data</div>
+          </div>
+        </div>
+        <div class="stats">
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Total Users</div><div class="stat-value" id="admin-stat-users">0</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Unverified Emails</div><div class="stat-value" id="admin-stat-unverified">0</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Total Customers</div><div class="stat-value" id="admin-stat-customers">0</div></div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Total Loans</div><div class="stat-value" id="admin-stat-loans">0</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">All Users</div></div>
+          <div class="card-body">
+            <div class="table-wrap">
+              <table id="admin-users-table">
+                <thead><tr>
+                  <th>Name</th><th>Email</th><th>Role</th><th>Email Verified</th><th>Joined</th><th>Actions</th>
+                </tr></thead>
+                <tbody id="admin-users-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 </div>
@@ -493,6 +585,11 @@
     <div class="modal-body">
       <form id="form-customer" onsubmit="saveCustomer(event)">
         <input type="hidden" id="customer-editing-id" />
+        <input type="hidden" id="customer-editing-user-id" />
+        <div class="field" id="customer-admin-user-field" style="display:none">
+          <label>Assign to User (admin only)</label>
+          <select id="customer-admin-user" class="field-input"></select>
+        </div>
         <div class="field">
           <label>Full name</label>
           <input id="customer-name" type="text" required />
@@ -530,6 +627,10 @@
     <div class="modal-body">
       <form id="form-loan" onsubmit="saveLoan(event)">
         <input type="hidden" id="loan-editing-id" />
+        <div class="field" id="loan-admin-user-field" style="display:none">
+          <label>Customer Owner (admin only)</label>
+          <select id="loan-admin-user" class="field-input"></select>
+        </div>
         <div class="field">
           <label>Customer</label>
           <select id="loan-customer" required></select>
@@ -613,21 +714,62 @@ let currentUser = null;
 let customers = [];
 let loans = [];
 let payments = [];
+let allUsers = [];
 let confirmAction = null;
+
+/*────────────────────────── helpers ──────────────────────────*/
+function getCookie(name) {
+  const v = document.cookie.match('(^|;) ?' + name + '=([^;]*)(;|$)');
+  return v ? v[2] : null;
+}
+function escapeHtml(str) {
+  if (str == null) return '';
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+}
+function fmtMoney(n) { return '₹' + Number(n || 0).toFixed(2); }
+function fmtDate(s) { if (!s) return '-'; return String(s).slice(0, 10); }
+function showLoading(on) {
+  document.getElementById('loading-bar').style.width = on ? '50%' : '100%';
+  if (!on) setTimeout(() => { document.getElementById('loading-bar').style.width = '0%'; }, 250);
+}
+function toast(msg, type = 'success') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.innerHTML = '<div class="toast-dot"></div><span>' + escapeHtml(msg) + '</span>';
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+function setBtnBusy(id, busy) {
+  const b = document.getElementById(id);
+  if (busy) { b.innerHTML = '<span class="spinner"></span>'; b.disabled = true; }
+  else { b.disabled = false; b.textContent = b.dataset.label || b.textContent; }
+}
+function initBtnLabels() {
+  document.querySelectorAll('button').forEach(b => { if (!b.dataset.label) b.dataset.label = b.textContent; });
+}
 
 /*────────────────────────── api ──────────────────────────*/
 async function api(path, opts = {}) {
+  // Always send CSRF token from cookie if available
+  const cookieCsrf = getCookie('capital_csrf');
   const headers = { 'Content-Type': 'application/json', ...opts.headers };
   if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  else if (cookieCsrf) headers['X-CSRF-Token'] = cookieCsrf;
   showLoading(true);
   try {
     const res = await fetch('/api' + path, { ...opts, headers, credentials: 'include' });
     if (res.status === 401) { showAuth(); return null; }
-    if (res.status === 403) { throw new Error('Session expired or invalid CSRF token. Please sign in again.'); }
+    if (res.status === 403) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Access forbidden. You may need to verify your email.');
+    }
     if (res.status === 429) { throw new Error('Too many requests. Try again later.'); }
     const ct = res.headers.get('content-type') || '';
     const data = ct.includes('application/json') ? await res.json() : await res.text();
     if (!res.ok) throw new Error(data.error || data.message || 'Request failed');
+    // Update CSRF token from response if present
+    if (data && data.csrf_token) csrfToken = data.csrf_token;
     return data;
   } finally {
     showLoading(false);
@@ -646,6 +788,28 @@ function showApp() {
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app-shell').style.display = 'block';
 }
+function updateUserUI(user) {
+  document.getElementById('user-name').textContent = user.name || user.email;
+  document.getElementById('avatar').textContent = (user.name || user.email).charAt(0).toUpperCase();
+  const el = document.getElementById('avatar');
+  el.className = 'avatar' + (user.role === 'admin' ? ' admin' : '');
+  document.getElementById('user-role-badge').textContent = user.role;
+  document.getElementById('user-role-badge').style.background = user.role === 'admin' ? 'var(--admin-pale)' : 'var(--border)';
+  document.getElementById('user-role-badge').style.color = user.role === 'admin' ? 'var(--admin)' : 'var(--muted)';
+
+  const adminNav = document.getElementById('admin-nav-item');
+  const verifyNav = document.getElementById('verify-nav-item');
+  if (user.role === 'admin') {
+    adminNav.style.display = 'block';
+    verifyNav.style.display = 'none';
+  } else if (!user.email_verified) {
+    adminNav.style.display = 'none';
+    verifyNav.style.display = 'block';
+  } else {
+    adminNav.style.display = 'none';
+    verifyNav.style.display = 'none';
+  }
+}
 async function handleLogin(e) {
   e.preventDefault();
   setBtnBusy('btn-login', true);
@@ -660,12 +824,15 @@ async function handleLogin(e) {
     });
     if (!data) return;
     currentUser = data.user;
-    csrfToken = data.csrf_token || null;
-    document.getElementById('user-name').textContent = currentUser.name || currentUser.email;
-    document.getElementById('avatar').textContent = (currentUser.name || currentUser.email).charAt(0).toUpperCase();
+    csrfToken = data.csrf_token || getCookie('capital_csrf');
+    updateUserUI(currentUser);
     showApp();
-    showPage('dashboard');
-    loadDashboard();
+    if (!currentUser.email_verified) {
+      showPage('verify');
+    } else {
+      showPage('dashboard');
+      loadDashboard();
+    }
   } catch (err) {
     document.getElementById('auth-error').textContent = err.message;
     document.getElementById('auth-error').style.display = 'block';
@@ -687,37 +854,47 @@ async function handleRegister(e) {
     });
     if (!data) return;
     currentUser = data.user;
-    csrfToken = data.csrf_token || null;
-    document.getElementById('user-name').textContent = currentUser.name || currentUser.email;
-    document.getElementById('avatar').textContent = (currentUser.name || currentUser.email).charAt(0).toUpperCase();
-    showApp();
-    showPage('dashboard');
-    loadDashboard();
+    csrfToken = data.csrf_token || getCookie('capital_csrf');
+    // Show verification box
+    document.getElementById('form-register-form').style.display = 'none';
+    const box = document.getElementById('register-verify-box');
+    box.style.display = 'block';
+    document.getElementById('register-verify-token').textContent = data.verification_token || '';
+    document.getElementById('verify-token-input').value = data.verification_token || '';
+    toast(data.message || 'Account created. Verify your email to continue.', 'warn');
   } catch (err) {
-    if (err.message.includes('8 characters')) {
-      document.getElementById('reg-password-error').style.display = 'block';
-    } else {
-      document.getElementById('auth-error').textContent = err.message;
-      document.getElementById('auth-error').style.display = 'block';
-    }
+    document.getElementById('auth-error').textContent = err.message;
+    document.getElementById('auth-error').style.display = 'block';
   } finally { setBtnBusy('btn-register', false); }
+}
+async function verifyEmailFromRegister() {
+  const token = document.getElementById('verify-token-input').value.trim();
+  if (!token) { toast('Please enter the verification token', 'error'); return; }
+  try {
+    await api('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
+    toast('Email verified successfully!', 'success');
+    const res = await api('/auth/me');
+    if (res && res.user) {
+      currentUser = res.user;
+      csrfToken = res.csrf_token || getCookie('capital_csrf');
+      updateUserUI(currentUser);
+      showApp();
+      showPage('dashboard');
+      loadDashboard();
+    }
+  } catch (err) { toast(err.message, 'error'); }
 }
 async function handleLogout() {
   await api('/auth/logout', { method: 'POST' });
   showAuth();
 }
-function setBtnBusy(id, busy) {
-  const b = document.getElementById(id);
-  if (busy) { b.innerHTML = '<span class="spinner"></span>'; b.disabled = true; }
-  else { b.disabled = false; b.textContent = b.dataset.label || b.textContent; }
-}
-function initBtnLabels() {
-  document.querySelectorAll('button').forEach(b => { if (!b.dataset.label) b.dataset.label = b.textContent; });
-}
 
 /*────────────────────────── bootstrap ──────────────────────────*/
 window.addEventListener('DOMContentLoaded', () => {
   initBtnLabels();
+  // Read CSRF from cookie on load
+  csrfToken = getCookie('capital_csrf');
+
   document.getElementById('form-login').onsubmit = handleLogin;
   document.getElementById('form-register').onsubmit = handleRegister;
   document.getElementById('form-register-form').onsubmit = handleRegister;
@@ -733,11 +910,15 @@ window.addEventListener('DOMContentLoaded', () => {
     .then(d => {
       if (d && d.user) {
         currentUser = d.user;
-        document.getElementById('user-name').textContent = currentUser.name || currentUser.email;
-        document.getElementById('avatar').textContent = (currentUser.name || currentUser.email).charAt(0).toUpperCase();
+        csrfToken = d.csrf_token || getCookie('capital_csrf');
+        updateUserUI(currentUser);
         showApp();
-        showPage('dashboard');
-        loadDashboard();
+        if (!currentUser.email_verified) {
+          showPage('verify');
+        } else {
+          showPage('dashboard');
+          loadDashboard();
+        }
       } else showAuth();
     })
     .catch(() => showAuth());
@@ -745,8 +926,9 @@ window.addEventListener('DOMContentLoaded', () => {
 
 /*────────────────────────── ui helpers ──────────────────────────*/
 function showPage(name) {
-  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-  document.getElementById('nav-' + name).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active', 'admin-active'));
+  const el = document.getElementById('nav-' + name);
+  if (el) el.classList.add(name === 'admin' ? 'admin-active' : 'active');
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.getElementById('page-' + name).classList.add('active');
   toggleSidebar(false);
@@ -754,6 +936,8 @@ function showPage(name) {
   else if (name === 'customers') loadCustomers();
   else if (name === 'loans') loadLoans();
   else if (name === 'payments') loadPayments();
+  else if (name === 'admin') loadAdmin();
+  else if (name === 'verify') { /* verify page loads via its own state */ }
 }
 function toggleSidebar(open) {
   const s = document.getElementById('sidebar');
@@ -762,24 +946,39 @@ function toggleSidebar(open) {
   if (open) { s.classList.add('open'); b.classList.add('visible'); }
   else { s.classList.remove('open'); b.classList.remove('visible'); }
 }
-function showLoading(on) {
-  document.getElementById('loading-bar').style.width = on ? '50%' : '100%';
-  if (!on) setTimeout(() => { document.getElementById('loading-bar').style.width = '0%'; }, 250);
+function resendVerification() {
+  if (!currentUser) return;
+  api('/auth/resend-verification', { method: 'POST' })
+    .then(d => {
+      if (d && d.verification_token) {
+        document.getElementById('verify-token').value = d.verification_token;
+        toast('New verification token generated.', 'success');
+      }
+    })
+    .catch(e => toast(e.message, 'error'));
 }
-function toast(msg, type = 'success') {
-  const container = document.getElementById('toast-container');
-  const el = document.createElement('div');
-  el.className = 'toast ' + type;
-  el.innerHTML = '<div class="toast-dot"></div><span>' + escapeHtml(msg) + '</span>';
-  container.appendChild(el);
-  setTimeout(() => el.remove(), 3500);
+function verifyEmail() {
+  const token = document.getElementById('verify-token').value.trim();
+  if (!token) { toast('Please enter the verification token', 'error'); return; }
+  api('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) })
+    .then(d => {
+      if (d) {
+        toast('Email verified successfully!', 'success');
+        return api('/auth/me');
+      }
+    })
+    .then(d => {
+      if (d && d.user) {
+        currentUser = d.user;
+        csrfToken = d.csrf_token || getCookie('capital_csrf');
+        updateUserUI(currentUser);
+        showApp();
+        showPage('dashboard');
+        loadDashboard();
+      }
+    })
+    .catch(e => toast(e.message, 'error'));
 }
-function escapeHtml(str) {
-  if (str == null) return '';
-  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
-}
-function fmtMoney(n) { return '₹' + Number(n || 0).toFixed(2); }
-function fmtDate(s) { if (!s) return '-'; return String(s).slice(0, 10); }
 
 /*────────────────────────── load data ──────────────────────────*/
 async function loadDashboard() {
@@ -826,19 +1025,37 @@ function renderCustomers() {
 }
 
 /*────────────────────────── customer CRUD ──────────────────────────*/
+async function loadCustomerAdminUsers() {
+  if (!currentUser || currentUser.role !== 'admin') return;
+  try {
+    const users = await api('/admin/users');
+    const sel = document.getElementById('customer-admin-user');
+    sel.innerHTML = users.map(u => '<option value="' + u.id + '">' + escapeHtml(u.name || u.email) + ' (' + escapeHtml(u.email) + ')</option>').join('');
+  } catch (e) {}
+}
 function openCustomerModal(id) {
   const form = document.getElementById('form-customer');
   form.reset();
   document.getElementById('customer-editing-id').value = id || '';
+  document.getElementById('customer-editing-user-id').value = currentUser ? currentUser.id : '';
   document.getElementById('customer-modal-title').textContent = id ? 'Edit Customer' : 'Add Customer';
   document.getElementById('btn-customer-save').textContent = id ? 'Update Customer' : 'Save Customer';
   document.getElementById('customer-error').style.display = 'none';
+  const adminField = document.getElementById('customer-admin-user-field');
+  const adminSel = document.getElementById('customer-admin-user');
+  if (currentUser && currentUser.role === 'admin') {
+    adminField.style.display = 'block';
+    adminSel.value = currentUser.id;
+  } else {
+    adminField.style.display = 'none';
+  }
   if (id) {
     const c = customers.find(x => x.id === id);
     document.getElementById('customer-name').value = c.name || '';
     document.getElementById('customer-phone').value = c.phone || '';
     document.getElementById('customer-address').value = c.address || '';
     document.getElementById('customer-notes').value = c.notes || '';
+    if (currentUser && currentUser.role === 'admin') adminSel.value = c.user_id || currentUser.id;
   }
   document.getElementById('overlay-customer').classList.add('open');
 }
@@ -857,6 +1074,10 @@ async function saveCustomer(e) {
       address: document.getElementById('customer-address').value || null,
       notes: document.getElementById('customer-notes').value || null
     };
+    if (currentUser && currentUser.role === 'admin') {
+      const au = document.getElementById('customer-admin-user').value;
+      if (au) body.user_id = Number(au);
+    }
     if (id) await api('/customers/' + id, { method: 'PUT', body: JSON.stringify(body) });
     else await api('/customers', { method: 'POST', body: JSON.stringify(body) });
     closeCustomerModal();
@@ -913,12 +1134,21 @@ function openLoanModal(id) {
   document.getElementById('loan-editing-id').value = id || '';
   document.getElementById('btn-loan-save').textContent = id ? 'Update Loan' : 'Create Loan';
   document.getElementById('loan-error').style.display = 'none';
+  const adminField = document.getElementById('loan-admin-user-field');
+  if (currentUser && currentUser.role === 'admin') {
+    adminField.style.display = 'block';
+  } else {
+    adminField.style.display = 'none';
+  }
   if (id) {
     const l = loans.find(x => x.id === id);
     document.getElementById('loan-customer').value = l.customer_id;
     document.getElementById('loan-amount').value = l.amount;
     document.getElementById('loan-rate').value = l.interest_rate;
     document.getElementById('loan-term').value = l.term_months;
+    if (currentUser && currentUser.role === 'admin') {
+      document.getElementById('loan-admin-user').value = l.user_id || currentUser.id;
+    }
   }
   document.getElementById('overlay-loan').classList.add('open');
 }
@@ -937,6 +1167,10 @@ async function saveLoan(e) {
       interest_rate: Number(document.getElementById('loan-rate').value || 0),
       term_months: Number(document.getElementById('loan-term').value || 12)
     };
+    if (currentUser && currentUser.role === 'admin') {
+      const au = document.getElementById('loan-admin-user').value;
+      if (au) body.user_id = Number(au);
+    }
     if (id) await api('/loans/' + id, { method: 'PUT', body: JSON.stringify(body) });
     else await api('/loans', { method: 'POST', body: JSON.stringify(body) });
     closeLoanModal();
@@ -1030,6 +1264,67 @@ async function deletePayment(id) {
     toast('Payment removed.', 'success');
     await loadPayments();
     await loadLoans();
+    loadDashboard();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/*────────────────────────── admin ──────────────────────────*/
+async function loadAdmin() {
+  if (!currentUser || currentUser.role !== 'admin') {
+    showPage('dashboard');
+    return;
+  }
+  try {
+    allUsers = await api('/admin/users') || [];
+    renderAdminUsers();
+    const d = await api('/dashboard');
+    document.getElementById('admin-stat-users').textContent = allUsers.length;
+    document.getElementById('admin-stat-unverified').textContent = allUsers.filter(u => !u.email_verified).length;
+    document.getElementById('admin-stat-customers').textContent = d ? d.customers : 0;
+    document.getElementById('admin-stat-loans').textContent = d ? d.loans : 0;
+  } catch (e) { toast(e.message, 'error'); }
+}
+function renderAdminUsers() {
+  const tb = document.getElementById('admin-users-body');
+  tb.innerHTML = '';
+  allUsers.forEach(u => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><strong>' + escapeHtml(u.name || '-') + '</strong></td>' +
+      '<td class="text-muted cut" title="' + escapeHtml(u.email) + '">' + escapeHtml(u.email) + '</td>' +
+      '<td><span class="badge badge-role-' + (u.role || 'user') + '">' + (u.role || 'user') + '</span></td>' +
+      '<td><span class="badge ' + (u.email_verified ? 'badge-verified' : 'badge-unverified') + '">' + (u.email_verified ? 'Verified' : 'Unverified') + '</span></td>' +
+      '<td class="text-muted">' + fmtDate(u.created_at) + '</td>' +
+      '<td><div class="btn-group">' +
+      (u.email_verified ? '' : '<button class="btn btn-admin btn-sm" onclick="adminVerifyUser(' + u.id + ')">Verify</button> ') +
+      '<button class="btn btn-secondary btn-sm" onclick="adminChangeRole(' + u.id + ',\'' + (u.role || 'user') + '\')">' + ((u.role || 'user') === 'admin' ? 'Demote' : 'Make Admin') + '</button>' +
+      (u.id === currentUser.id ? '' : '<button class="btn btn-danger btn-sm" onclick="adminDeleteUser(' + u.id + ',\'' + escapeHtml(u.name || u.email) + '\')">Delete</button>') +
+      '</div></td>';
+    tb.appendChild(tr);
+  });
+}
+async function adminVerifyUser(id) {
+  try {
+    await api('/admin/users/' + id + '/verify', { method: 'PUT' });
+    toast('Email verified.', 'success');
+    await loadAdmin();
+  } catch (e) { toast(e.message, 'error'); }
+}
+async function adminChangeRole(id, currentRole) {
+  const newRole = currentRole === 'admin' ? 'user' : 'admin';
+  if (!confirm('Change user role to ' + newRole + '?')) return;
+  try {
+    await api('/admin/users/' + id + '/role', { method: 'PUT', body: JSON.stringify({ role: newRole }) });
+    toast('Role updated.', 'success');
+    await loadAdmin();
+  } catch (e) { toast(e.message, 'error'); }
+}
+async function adminDeleteUser(id, name) {
+  if (!confirm('Delete user "' + escapeHtml(name) + '"? This removes all their data.')) return;
+  try {
+    await api('/admin/users/' + id, { method: 'DELETE' });
+    toast('User deleted.', 'success');
+    await loadAdmin();
     loadDashboard();
   } catch (e) { toast(e.message, 'error'); }
 }

@@ -40,8 +40,7 @@ async function initDb() {
   const fs = await import('node:fs');
   const schema = fs.readFileSync(join(process.cwd(), 'db', 'schema.sql'), 'utf8');
 
-  // Run each statement individually (pg doesn't return multi-statement results nicely)
-  // Strip inline comment lines (-- ...) and PRAGMA (SQLite-only) from each block
+  // Run each statement individually
   const statements = schema
     .split(';')
     .map(s => s.trim())
@@ -60,10 +59,23 @@ async function initDb() {
     try {
       await pool.query(stmt);
     } catch (e) {
-      // Ignore "already exists" errors for idempotent re-runs
       if (!e.message.includes('already exists') && !e.message.includes('relation "') && !e.message.includes('exists')) {
         console.warn('Schema warning:', e.message);
       }
+    }
+  }
+
+  // Migration: add new columns if they don't exist (for existing Render DBs)
+  const migrations = [
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT \'user\'',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE',
+    'ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_token TEXT'
+  ];
+  for (const m of migrations) {
+    try {
+      await pool.query(m);
+    } catch (e) {
+      console.warn('Migration warning:', e.message);
     }
   }
 }
@@ -142,7 +154,7 @@ async function createSession(userId, res) {
 
 async function getSession(sessionId) {
   return await queryOne(
-    `SELECT s.id, s.user_id, s.csrf_token, s.expires_at, u.email, u.name
+    `SELECT s.id, s.user_id, s.csrf_token, s.expires_at, u.email, u.name, u.role, u.email_verified
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.id = $1 AND s.expires_at > $2`,
     [sessionId, new Date().toISOString()]
@@ -246,11 +258,28 @@ async function requireAuth(req) {
   if (!sessionId) return null;
   const session = await getSession(sessionId);
   if (!session) return null;
+  // sliding expiry
   await query(
     'UPDATE sessions SET expires_at = $1 WHERE id = $2',
     [new Date(Date.now() + SESSION_TTL_MS).toISOString(), sessionId]
   );
-  return { id: session.user_id, email: session.email, name: session.name, csrfToken: session.csrf_token };
+  return {
+    id: session.user_id,
+    email: session.email,
+    name: session.name,
+    role: session.role,
+    email_verified: session.email_verified,
+    csrfToken: session.csrf_token
+  };
+}
+
+async function requireAuthAndVerified(req) {
+  const session = await requireAuth(req);
+  if (!session) return null;
+  if (!session.email_verified) {
+    return { needsVerification: true };
+  }
+  return session;
 }
 
 function requireCsrf(req, session) {
@@ -259,6 +288,21 @@ function requireCsrf(req, session) {
     return { ok: false, status: 403, message: 'Invalid or missing CSRF token' };
   }
   return { ok: true };
+}
+
+function isAdmin(session) {
+  return session && session.role === 'admin';
+}
+
+/*────────────────────────── ownership check ──────────────────────────*/
+// Returns true if the session owns the resource OR is admin
+async function checkOwnershipOrAdmin(session, table, idColumn, idValue) {
+  if (isAdmin(session)) return true;
+  const row = await queryOne(
+    `SELECT ${idColumn} FROM ${table} WHERE ${idColumn} = $1 AND user_id = $2`,
+    [idValue, session.id]
+  );
+  return !!row;
 }
 
 /*────────────────────────── routes ──────────────────────────*/
@@ -288,34 +332,54 @@ async function handleApi(req, res) {
   if (path === '/api/auth/register' && method === 'POST') {
     const raw = await readBody(req);
     const { email, password, name } = parseBody(raw);
-    if (!email || !password) return badRequest(res, 'Email and password required');
+    if (!email || !password) return badRequest(res, 'Email and password are required');
     if (!isValidEmail(email)) return badRequest(res, 'Invalid email format');
     if (!isStrongPassword(password)) return badRequest(res, 'Password must be at least 8 characters');
     if (name && name.length > 100) return badRequest(res, 'Name too long');
 
     const existing = await queryOne('SELECT id FROM users WHERE email = $1', [email]);
-    if (existing) return badRequest(res, 'Email already registered');
+    if (existing) return badRequest(res, 'Email already exists. Try signing in instead.');
 
     const hash = hashPassword(password);
+    const verificationToken = randomBytes(32).toString('hex');
     const created = await queryOne(
-      'INSERT INTO users (email, password_hash, name) VALUES ($1, $2, $3) RETURNING id, email, name',
-      [email, hash, name || null]
+      'INSERT INTO users (email, password_hash, name, verification_token) VALUES ($1, $2, $3, $4) RETURNING id, email, name, role, email_verified',
+      [email, hash, name || null, verificationToken]
     );
-    await createSession(created.id, res);
-    return json(res, 201, { user: { id: created.id, email: created.email, name: created.name } });
+    const session = await createSession(created.id, res);
+    return json(res, 201, {
+      user: {
+        id: created.id,
+        email: created.email,
+        name: created.name,
+        role: created.role,
+        email_verified: created.email_verified
+      },
+      csrf_token: session.csrfToken,
+      verification_token: verificationToken,
+      message: 'Account created. Please verify your email before creating customers or loans.'
+    });
   }
 
   if (path === '/api/auth/login' && method === 'POST') {
     const raw = await readBody(req);
     const { email, password } = parseBody(raw);
-    if (!email || !password) return badRequest(res, 'Email and password required');
+    if (!email || !password) return badRequest(res, 'Email and password are required');
 
     const user = await queryOne('SELECT * FROM users WHERE email = $1', [email]);
-    if (!user || !verifyPassword(password, user.password_hash)) {
-      return unauthorized(res);
-    }
+    if (!user) return unauthorized(res);
+    if (!verifyPassword(password, user.password_hash)) return unauthorized(res);
+
     await createSession(user.id, res);
-    return json(res, 200, { user: { id: user.id, email: user.email, name: user.name } });
+    return json(res, 200, {
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        email_verified: user.email_verified
+      }
+    });
   }
 
   if (path === '/api/auth/logout' && method === 'POST') {
@@ -327,7 +391,49 @@ async function handleApi(req, res) {
 
   if (path === '/api/auth/me' && method === 'GET') {
     if (!session) return unauthorized(res);
-    return json(res, 200, { user: { id: session.id, email: session.email, name: session.name } });
+    return json(res, 200, {
+      user: {
+        id: session.id,
+        email: session.email,
+        name: session.name,
+        role: session.role,
+        email_verified: session.email_verified
+      },
+      csrf_token: session.csrfToken
+    });
+  }
+
+  if (path === '/api/auth/verify-email' && method === 'POST') {
+    const raw = await readBody(req);
+    const { token } = parseBody(raw);
+    if (!token) return badRequest(res, 'Verification token is required');
+
+    const user = await queryOne(
+      'SELECT id, email, email_verified FROM users WHERE verification_token = $1 AND email_verified = FALSE',
+      [token]
+    );
+    if (!user) return badRequest(res, 'Invalid or already used verification token');
+
+    await query(
+      'UPDATE users SET email_verified = TRUE, verification_token = NULL WHERE id = $1',
+      [user.id]
+    );
+    return json(res, 200, { message: 'Email verified successfully. You can now create customers and loans.' });
+  }
+
+  if (path === '/api/auth/resend-verification' && method === 'POST') {
+    if (!session) return unauthorized(res);
+    if (session.email_verified) return badRequest(res, 'Email is already verified');
+
+    const token = randomBytes(32).toString('hex');
+    await query(
+      'UPDATE users SET verification_token = $1 WHERE id = $2',
+      [token, session.id]
+    );
+    return json(res, 200, {
+      message: 'New verification token generated.',
+      verification_token: token
+    });
   }
 
   if (path === '/api/health' && method === 'GET') {
@@ -337,6 +443,12 @@ async function handleApi(req, res) {
   /*──── require auth for everything below ────*/
   if (!session) return unauthorized(res);
 
+  // Email verification required for data-modifying operations
+  if (STATE_CHANGING.has(method) && !session.email_verified && !isAdmin(session)) {
+    return json(res, 403, { error: 'Email not verified. Please verify your email before making changes.' });
+  }
+
+  // CSRF protection on state-changing API calls
   if (STATE_CHANGING.has(method)) {
     const csrf = requireCsrf(req, session);
     if (!csrf.ok) return json(res, csrf.status, { error: csrf.message });
@@ -344,10 +456,15 @@ async function handleApi(req, res) {
 
   /*──── customers ────*/
   if (path === '/api/customers' && method === 'GET') {
-    const rows = await query(
-      'SELECT * FROM customers WHERE user_id = $1 ORDER BY created_at DESC',
-      [session.id]
-    );
+    let rows;
+    if (isAdmin(session)) {
+      rows = await query('SELECT * FROM customers ORDER BY created_at DESC');
+    } else {
+      rows = await query(
+        'SELECT * FROM customers WHERE user_id = $1 ORDER BY created_at DESC',
+        [session.id]
+      );
+    }
     return json(res, 200, rows);
   }
 
@@ -360,9 +477,16 @@ async function handleApi(req, res) {
     if (address && address.length > 200) return badRequest(res, 'Address too long');
     if (notes && notes.length > 1000) return badRequest(res, 'Notes too long');
 
+    // Admin can create customer for any user; default to session user
+    let targetUserId = session.id;
+    const rawBody = parseBody(raw);
+    if (isAdmin(session) && rawBody.user_id) {
+      targetUserId = Number(rawBody.user_id);
+    }
+
     const c = await queryOne(
       'INSERT INTO customers (user_id, name, phone, address, notes) VALUES ($1,$2,$3,$4,$5) RETURNING *',
-      [session.id, name.trim(), phone ? phone.trim() : null, address ? address.trim() : null, notes ? notes.trim() : null]
+      [targetUserId, name.trim(), phone ? phone.trim() : null, address ? address.trim() : null, notes ? notes.trim() : null]
     );
     return json(res, 201, c);
   }
@@ -371,43 +495,59 @@ async function handleApi(req, res) {
   if (custMatch) {
     const id = Number(custMatch[1]);
     if (method === 'GET') {
-      const row = await queryOne('SELECT * FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
+      let row;
+      if (isAdmin(session)) {
+        row = await queryOne('SELECT * FROM customers WHERE id = $1', [id]);
+      } else {
+        row = await queryOne('SELECT * FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
+      }
       if (!row) return notFound(res);
       return json(res, 200, row);
     }
     if (method === 'PUT') {
+      // Admin can edit any customer; regular user only their own
+      const canEdit = await checkOwnershipOrAdmin(session, 'customers', 'id', id);
+      if (!canEdit) return notFound(res);
+
       const raw = await readBody(req);
       const { name, phone, address, notes } = parseBody(raw);
-      const exists = await queryOne('SELECT id FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
-      if (!exists) return notFound(res);
       if (name !== undefined && (!name || !name.trim())) return badRequest(res, 'Name is required');
       await query(
-        'UPDATE customers SET name=COALESCE($1,name), phone=COALESCE($2,phone), address=COALESCE($3,address), notes=COALESCE($4,notes) WHERE id=$5 AND user_id=$6',
-        [name ? name.trim() : null, phone !== undefined ? (phone ? phone.trim() : null) : null, address !== undefined ? (address ? address.trim() : null) : null, notes !== undefined ? (notes ? notes.trim() : null) : null, id, session.id]
+        'UPDATE customers SET name=COALESCE($1,name), phone=COALESCE($2,phone), address=COALESCE($3,address), notes=COALESCE($4,notes) WHERE id=$5',
+        [name ? name.trim() : null, phone !== undefined ? (phone ? phone.trim() : null) : null, address !== undefined ? (address ? address.trim() : null) : null, notes !== undefined ? (notes ? notes.trim() : null) : null, id]
       );
-      const row = await queryOne('SELECT * FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
+      const row = isAdmin(session)
+        ? await queryOne('SELECT * FROM customers WHERE id = $1', [id])
+        : await queryOne('SELECT * FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
       return json(res, 200, row);
     }
     if (method === 'DELETE') {
-      const exists = await queryOne('SELECT id FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
-      if (!exists) return notFound(res);
-      await query('DELETE FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
+      const canDelete = await checkOwnershipOrAdmin(session, 'customers', 'id', id);
+      if (!canDelete) return notFound(res);
+      await query('DELETE FROM customers WHERE id = $1', [id]);
       return json(res, 200, { detail: 'Customer deleted' });
     }
   }
 
   /*──── loans ────*/
   if (path === '/api/loans' && method === 'GET') {
-    const rows = await query(
-      'SELECT l.*, c.name AS customer_name FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.user_id = $1 ORDER BY l.created_at DESC',
-      [session.id]
-    );
+    let rows;
+    if (isAdmin(session)) {
+      rows = await query(
+        'SELECT l.*, c.name AS customer_name, u.name AS owner_name FROM loans l JOIN customers c ON c.id = l.customer_id JOIN users u ON u.id = l.user_id ORDER BY l.created_at DESC'
+      );
+    } else {
+      rows = await query(
+        'SELECT l.*, c.name AS customer_name FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.user_id = $1 ORDER BY l.created_at DESC',
+        [session.id]
+      );
+    }
     return json(res, 200, rows);
   }
 
   if (path === '/api/loans' && method === 'POST') {
     const raw = await readBody(req);
-    const { customer_id, amount, interest_rate, term_months } = parseBody(raw);
+    const { customer_id, amount, interest_rate, term_months, user_id } = parseBody(raw);
     if (!customer_id) return badRequest(res, 'Customer is required');
     const amt = Number(amount);
     if (!amt || amt <= 0) return badRequest(res, 'Amount must be greater than 0');
@@ -416,12 +556,20 @@ async function handleApi(req, res) {
     const term = Number(term_months || 12);
     if (!term || term < 1 || term > 360) return badRequest(res, 'Term must be between 1 and 360 months');
 
-    const cust = await queryOne('SELECT id FROM customers WHERE id = $1 AND user_id = $2', [customer_id, session.id]);
+    let targetUserId = session.id;
+    if (isAdmin(session) && user_id) {
+      targetUserId = Number(user_id);
+    }
+
+    // Verify customer belongs to target user (or admin)
+    const cust = await queryOne('SELECT id, user_id FROM customers WHERE id = $1', [customer_id]);
     if (!cust) return notFound(res);
+    if (!isAdmin(session) && cust.user_id !== session.id) return unauthorized(res);
+    if (isAdmin(session) && cust.user_id !== targetUserId) return badRequest(res, 'Customer does not belong to the specified user');
 
     const loan = await queryOne(
       'INSERT INTO loans (user_id, customer_id, amount, interest_rate, term_months, principal_remaining) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
-      [session.id, customer_id, amt, rate, term, amt]
+      [targetUserId, customer_id, amt, rate, term, amt]
     );
     return json(res, 201, loan);
   }
@@ -430,26 +578,37 @@ async function handleApi(req, res) {
   if (loanMatch) {
     const id = Number(loanMatch[1]);
     if (method === 'GET') {
-      const row = await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
+      let row;
+      if (isAdmin(session)) {
+        row = await queryOne(
+          'SELECT l.*, c.name AS customer_name, u.name AS owner_name FROM loans l JOIN customers c ON c.id = l.customer_id JOIN users u ON u.id = l.user_id WHERE l.id = $1',
+          [id]
+        );
+      } else {
+        row = await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
+      }
       if (!row) return notFound(res);
       return json(res, 200, row);
     }
     if (method === 'PUT') {
+      const canEdit = await checkOwnershipOrAdmin(session, 'loans', 'id', id);
+      if (!canEdit) return notFound(res);
+
       const raw = await readBody(req);
       const { amount, interest_rate, term_months, is_closed } = parseBody(raw);
-      const exists = await queryOne('SELECT id FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
-      if (!exists) return notFound(res);
       await query(
-        'UPDATE loans SET amount=COALESCE($1,amount), interest_rate=COALESCE($2,interest_rate), term_months=COALESCE($3,term_months), is_closed=COALESCE($4,is_closed) WHERE id=$5 AND user_id=$6',
-        [amount !== undefined ? Number(amount) : null, interest_rate !== undefined ? Number(interest_rate) : null, term_months !== undefined ? Number(term_months) : null, is_closed !== undefined ? Boolean(is_closed) : null, id, session.id]
+        'UPDATE loans SET amount=COALESCE($1,amount), interest_rate=COALESCE($2,interest_rate), term_months=COALESCE($3,term_months), is_closed=COALESCE($4,is_closed) WHERE id=$5',
+        [amount !== undefined ? Number(amount) : null, interest_rate !== undefined ? Number(interest_rate) : null, term_months !== undefined ? Number(term_months) : null, is_closed !== undefined ? Boolean(is_closed) : null, id]
       );
-      const row = await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
+      const row = isAdmin(session)
+        ? await queryOne('SELECT * FROM loans WHERE id = $1', [id])
+        : await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
       return json(res, 200, row);
     }
     if (method === 'DELETE') {
-      const exists = await queryOne('SELECT id FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
-      if (!exists) return notFound(res);
-      await query('DELETE FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
+      const canDelete = await checkOwnershipOrAdmin(session, 'loans', 'id', id);
+      if (!canDelete) return notFound(res);
+      await query('DELETE FROM loans WHERE id = $1', [id]);
       return json(res, 200, { detail: 'Loan deleted' });
     }
   }
@@ -459,15 +618,28 @@ async function handleApi(req, res) {
     const loanId = url.searchParams.get('loan_id');
     let rows;
     if (loanId) {
-      rows = await query(
-        'SELECT * FROM payments WHERE loan_id = $1 AND (SELECT user_id FROM loans WHERE id = $2) = $3 ORDER BY payment_date DESC',
-        [loanId, loanId, session.id]
-      );
+      if (isAdmin(session)) {
+        rows = await query(
+          'SELECT * FROM payments WHERE loan_id = $1 ORDER BY payment_date DESC',
+          [loanId]
+        );
+      } else {
+        rows = await query(
+          'SELECT * FROM payments WHERE loan_id = $1 AND (SELECT user_id FROM loans WHERE id = $2) = $3 ORDER BY payment_date DESC',
+          [loanId, loanId, session.id]
+        );
+      }
     } else {
-      rows = await query(
-        'SELECT p.*, l.customer_id FROM payments p JOIN loans l ON l.id = p.loan_id WHERE l.user_id = $1 ORDER BY p.payment_date DESC',
-        [session.id]
-      );
+      if (isAdmin(session)) {
+        rows = await query(
+          'SELECT p.*, l.customer_id FROM payments p JOIN loans l ON l.id = p.loan_id ORDER BY p.payment_date DESC'
+        );
+      } else {
+        rows = await query(
+          'SELECT p.*, l.customer_id FROM payments p JOIN loans l ON l.id = p.loan_id WHERE l.user_id = $1 ORDER BY p.payment_date DESC',
+          [session.id]
+        );
+      }
     }
     return json(res, 200, rows);
   }
@@ -479,7 +651,10 @@ async function handleApi(req, res) {
     const payAmt = Number(amount);
     if (!payAmt || payAmt <= 0) return badRequest(res, 'Amount must be greater than 0');
 
-    const loan = await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [loan_id, session.id]);
+    const canPay = await checkOwnershipOrAdmin(session, 'loans', 'id', loan_id);
+    if (!canPay) return notFound(res);
+
+    const loan = await queryOne('SELECT * FROM loans WHERE id = $1', [loan_id]);
     if (!loan) return notFound(res);
 
     const interestPortion = 0;
@@ -494,8 +669,8 @@ async function handleApi(req, res) {
       [loan_id, payAmt, interestPortion, principalPortion, payment_date || new Date().toISOString().slice(0, 10)]
     );
     await query(
-      'UPDATE loans SET principal_remaining = $1, total_paid = $2, payments_made = $3, is_closed = $4 WHERE id = $5 AND user_id = $6',
-      [newRemaining, newTotalPaid, newPaymentsMade, isClosed, loan_id, session.id]
+      'UPDATE loans SET principal_remaining = $1, total_paid = $2, payments_made = $3, is_closed = $4 WHERE id = $5',
+      [newRemaining, newTotalPaid, newPaymentsMade, isClosed, loan_id]
     );
     return json(res, 201, { ok: true, remaining: newRemaining });
   }
@@ -504,11 +679,8 @@ async function handleApi(req, res) {
   if (payMatch) {
     const id = Number(payMatch[1]);
     if (method === 'DELETE') {
-      const row = await queryOne(
-        'SELECT p.id FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.id = $1 AND l.user_id = $2',
-        [id, session.id]
-      );
-      if (!row) return notFound(res);
+      const canDelete = await checkOwnershipOrAdmin(session, 'payments', 'id', id);
+      if (!canDelete) return notFound(res);
       await query('DELETE FROM payments WHERE id = $1', [id]);
       return json(res, 200, { detail: 'Payment deleted' });
     }
@@ -516,12 +688,20 @@ async function handleApi(req, res) {
 
   /*──── dashboard ────*/
   if (path === '/api/dashboard' && method === 'GET') {
-    const customerCount = await queryOne('SELECT COUNT(*) AS c FROM customers WHERE user_id = $1', [session.id]);
-    const loanCount = await queryOne('SELECT COUNT(*) AS c FROM loans WHERE user_id = $1', [session.id]);
-    const activeLoans = await queryOne("SELECT COUNT(*) AS c FROM loans WHERE user_id = $1 AND is_closed = FALSE", [session.id]);
-    const totalOutstanding = await queryOne("SELECT COALESCE(SUM(principal_remaining),0) AS s FROM loans WHERE user_id = $1", [session.id]);
-    const totalPaid = await queryOne("SELECT COALESCE(SUM(total_paid),0) AS s FROM loans WHERE user_id = $1", [session.id]);
-
+    let customerCount, loanCount, activeLoans, totalOutstanding, totalPaid;
+    if (isAdmin(session)) {
+      customerCount = await queryOne('SELECT COUNT(*) AS c FROM customers');
+      loanCount = await queryOne('SELECT COUNT(*) AS c FROM loans');
+      activeLoans = await queryOne("SELECT COUNT(*) AS c FROM loans WHERE is_closed = FALSE");
+      totalOutstanding = await queryOne("SELECT COALESCE(SUM(principal_remaining),0) AS s FROM loans");
+      totalPaid = await queryOne("SELECT COALESCE(SUM(total_paid),0) AS s FROM loans");
+    } else {
+      customerCount = await queryOne('SELECT COUNT(*) AS c FROM customers WHERE user_id = $1', [session.id]);
+      loanCount = await queryOne('SELECT COUNT(*) AS c FROM loans WHERE user_id = $1', [session.id]);
+      activeLoans = await queryOne("SELECT COUNT(*) AS c FROM loans WHERE user_id = $1 AND is_closed = FALSE", [session.id]);
+      totalOutstanding = await queryOne("SELECT COALESCE(SUM(principal_remaining),0) AS s FROM loans WHERE user_id = $1", [session.id]);
+      totalPaid = await queryOne("SELECT COALESCE(SUM(total_paid),0) AS s FROM loans WHERE user_id = $1", [session.id]);
+    }
     return json(res, 200, {
       customers: Number(customerCount?.c || 0),
       loans: Number(loanCount?.c || 0),
@@ -529,6 +709,43 @@ async function handleApi(req, res) {
       total_outstanding: Number(totalOutstanding?.s || 0),
       total_paid: Number(totalPaid?.s || 0)
     });
+  }
+
+  /*──── admin routes ────*/
+  if (path === '/api/admin/users' && method === 'GET') {
+    if (!isAdmin(session)) return unauthorized(res);
+    const rows = await query('SELECT id, email, name, role, email_verified, created_at FROM users ORDER BY created_at DESC');
+    return json(res, 200, rows);
+  }
+
+  if (path === '/api/admin/users/:id/role' && method === 'PUT') {
+    if (!isAdmin(session)) return unauthorized(res);
+    const uidMatch = path.match(/^\/api\/admin\/users\/(\d+)\/role$/);
+    if (!uidMatch) return notFound(res);
+    const uid = Number(uidMatch[1]);
+    const raw = await readBody(req);
+    const { role } = parseBody(raw);
+    if (!role || !['user', 'admin'].includes(role)) return badRequest(res, 'Invalid role');
+    await query('UPDATE users SET role = $1 WHERE id = $2', [role, uid]);
+    return json(res, 200, { detail: 'User role updated' });
+  }
+
+  if (path === '/api/admin/users/:id/verify' && method === 'PUT') {
+    if (!isAdmin(session)) return unauthorized(res);
+    const uidMatch = path.match(/^\/api\/admin\/users\/(\d+)\/verify$/);
+    if (!uidMatch) return notFound(res);
+    const uid = Number(uidMatch[1]);
+    await query('UPDATE users SET email_verified = TRUE, verification_token = NULL WHERE id = $2', [uid, uid]);
+    return json(res, 200, { detail: 'Email verified by admin' });
+  }
+
+  if (path.match(/^\/api\/admin\/users\/(\d+)$/) && method === 'DELETE') {
+    if (!isAdmin(session)) return unauthorized(res);
+    const uidMatch = path.match(/^\/api\/admin\/users\/(\d+)$/);
+    const uid = Number(uidMatch[1]);
+    if (uid === session.id) return badRequest(res, 'Cannot delete your own admin account');
+    await query('DELETE FROM users WHERE id = $1', [uid]);
+    return json(res, 200, { detail: 'User deleted' });
   }
 
   return notFound(res);
