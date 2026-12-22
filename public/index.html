@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Capital Support — Loan Management</title>
+<link rel="icon" href="public/CS-logo-Photoroom.png" type="image/png" />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
@@ -67,6 +68,9 @@
     color: #fff; display: flex; align-items: center; justify-content: center;
     font-weight: 800; font-size: 1rem;
   }
+  .brand-mark img {
+    width: 100%; height: 100%; border-radius: 6px; object-fit: cover;
+  }
   .topbar-right { display: flex; align-items: center; gap: 1rem; }
   .user-chip {
     display: flex; align-items: center; gap: 0.6rem;
@@ -127,7 +131,7 @@
     background: var(--muted-light); opacity: 0; }
   .nav-item.active .nav-dot { opacity: 1; background: var(--accent); }
   .nav-item.admin-active .nav-dot { opacity: 1; background: var(--admin); }
-  .sidebar-footer { padding: 1rem; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted-light); }
+  .sidebar-footer { padding: 1rem; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted-light); margin-top: auto; }
 
   /*───── pages ─────*/
   .page { display: none; }
@@ -298,7 +302,7 @@
       <div class="card-body" style="text-align: center;">
         <div style="width: 48px; height: 48px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), #7c3aed);
           color: #fff; display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem; font-weight: 800; font-size: 1.25rem;">
-          CS
+          <img src="public/CS-logo-Photoroom.png" alt="Logo" style="width:100%;height:100%;border-radius:10px;object-fit:cover;" />
         </div>
         <h2 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 0.25rem;">Capital Support</h2>
         <p style="color: var(--muted); margin-bottom: 1.5rem;">Loan management system. Sign in to continue.</p>
@@ -367,7 +371,7 @@
     <div class="topbar-left">
       <button class="menu-btn" id="menu-btn" aria-label="Toggle menu">☰</button>
       <div class="brand">
-        <div class="brand-mark">CS</div>
+        <div class="brand-mark"><img src="public/CS-logo-Photoroom.png" alt="Logo" /></div>
         <div>Capital Support</div>
       </div>
     </div>
