@@ -11,6 +11,7 @@ import { URL } from 'node:url';
 const PORT = Number(process.env.PORT) || 10000;
 const DATABASE_URL = process.env.DATABASE_URL;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'dev-secret-change-me-now';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || null;
 const COOKIE_NAME = 'capital_session';
 const CSRF_COOKIE = 'capital_csrf';
 const SESSION_TTL_MS = Number(process.env.SESSION_TTL_DAYS || 7) * 24 * 60 * 60 * 1000;
@@ -342,9 +343,10 @@ async function handleApi(req, res) {
 
     const hash = hashPassword(password);
     const verificationToken = randomBytes(32).toString('hex');
+    const userRole = ADMIN_EMAIL && email === ADMIN_EMAIL ? 'admin' : 'user';
     const created = await queryOne(
-      'INSERT INTO users (email, password_hash, name, verification_token) VALUES ($1, $2, $3, $4) RETURNING id, email, name, role, email_verified',
-      [email, hash, name || null, verificationToken]
+      'INSERT INTO users (email, password_hash, name, role, verification_token) VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name, role, email_verified',
+      [email, hash, name || null, userRole, verificationToken]
     );
     const session = await createSession(created.id, res);
     return json(res, 201, {
@@ -357,7 +359,7 @@ async function handleApi(req, res) {
       },
       csrf_token: session.csrfToken,
       verification_token: verificationToken,
-      message: 'Account created. Please verify your email before creating customers or loans.'
+      message: userRole === 'admin' ? 'Admin account created. Please verify your email.' : 'Account created. Please verify your email before creating customers or loans.'
     });
   }
 
