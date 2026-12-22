@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Database (SQLite) — do not commit data files
+capital_support.db
+capital_support.db-shm
+capital_support.db-wal
+*.db
+*.db-shm
+*.db-wal
+
+# Logs
+server.log
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+.env.production
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test artifacts
+cookies.txt

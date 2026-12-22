@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Capital Support — Loan Management</title>
+<link rel="icon" type="image/png" href="CS-logo-Photoroom.png" />
+<link rel="shortcut icon" href="CS-logo-Photoroom.png" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ink: #0f172a;
+    --paper: #f8fafc;
+    --surface: #ffffff;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-pale: #eff6ff;
+    --muted: #64748b;
+    --muted-light: #94a3b8;
+    --success: #059669;
+    --success-pale: #ecfdf5;
+    --danger: #dc2626;
+    --danger-pale: #fef2f2;
+    --warning: #d97706;
+    --warning-pale: #fffbeb;
+    --radius: 8px;
+    --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+    --font: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 14px; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  a { color: inherit; text-decoration: none; }
+
+  /*───── topbar ─────*/
+  .topbar {
+    position: sticky; top: 0; z-index: 50;
+    height: 60px; background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 1.25rem;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 1rem; }
+  .menu-btn {
+    display: none; width: 34px; height: 34px; background: transparent;
+    border: 1px solid var(--border); border-radius: var(--radius);
+    cursor: pointer; align-items: center; justify-content: center;
+    color: var(--muted);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 0.75rem;
+    font-weight: 700; font-size: 1.15rem; color: var(--ink);
+  }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 6px;
+    object-fit: contain;
+  }
+  .topbar-right { display: flex; align-items: center; gap: 1rem; }
+  .user-chip {
+    display: flex; align-items: center; gap: 0.6rem;
+    background: var(--paper); border: 1px solid var(--border);
+    border-radius: 30px; padding: 0.25rem 0.9rem; font-size: 0.875rem; color: var(--muted);
+  }
+  .avatar {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent); color: #fff; display: flex; align-items: center;
+    justify-content: center; font-weight: 600; font-size: 0.85rem;
+  }
+  .btn-logout {
+    background: transparent; border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 0.5rem 1rem; font-size: 0.875rem; color: var(--ink); cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-logout:hover { background: var(--danger-pale); color: var(--danger); border-color: transparent; }
+
+  /*───── layout ─────*/
+  .shell {
+    display: flex; height: calc(100vh - 60px); overflow: hidden;
+  }
+  .sidebar {
+    width: 260px; background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    transition: transform 0.25s ease;
+    z-index: 40;
+  }
+  @media (max-width: 900px) {
+    .sidebar { position: fixed; top: 60px; bottom: 0; left: 0; width: 260px;
+      transform: translateX(-100%); z-index: 60; box-shadow: var(--shadow-lg); }
+    .sidebar.open { transform: translateX(0); }
+    .menu-btn { display: flex; }
+    .shell { height: auto; min-height: calc(100vh - 60px); flex-direction: column; }
+    .main { width: 100%; overflow-x: auto; }
+    .mobile-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.35);
+      z-index: 55; }
+    .mobile-backdrop.visible { display: block; }
+  }
+  .main { flex: 1; overflow-y: auto; padding: 1.5rem; }
+
+  /*───── sidebar content ─────*/
+  .sidebar-inner { display: flex; flex-direction: column; height: 100%; padding: 1.25rem 0; }
+  .nav-list { list-style: none; padding: 0 1rem; margin-bottom: 1rem; }
+  .nav-item {
+    display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.65rem 1rem; border-radius: var(--radius);
+    color: var(--muted); font-size: 0.875rem; font-weight: 500;
+    cursor: pointer; transition: all 0.15s; margin-bottom: 0.2rem;
+    border: none; background: none; text-align: left; width: 100%;
+  }
+  .nav-item:hover { background: var(--paper); color: var(--ink); }
+  .nav-item.active { background: var(--accent-pale); color: var(--accent); }
+  .nav-item .nav-dot { margin-left: auto; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--muted-light); opacity: 0; }
+  .nav-item.active .nav-dot { opacity: 1; background: var(--accent); }
+  .sidebar-footer { margin-top: auto; padding: 1rem; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--muted-light); }
+
+  /*───── pages ─────*/
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /*───── page header ─────*/
+  .page-header { margin-bottom: 1.5rem; }
+  .page-title { font-size: 1.5rem; font-weight: 700; color: var(--ink); margin-bottom: 0.25rem; }
+  .page-sub { color: var(--muted); font-size: 0.95rem; }
+
+  /*───── stats cards ─────*/
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
+  @media (max-width: 760px) { .stats { grid-template-columns: 1fr 1fr; } }
+  .stat-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1.25rem; box-shadow: var(--shadow);
+  }
+  .stat-row { display: flex; justify-content: space-between; align-items: flex-start; }
+  .stat-label { font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-light); margin-bottom: 0.25rem; }
+  .stat-value { font-size: 1.75rem; font-weight: 700; color: var(--ink); line-height: 1.2; }
+  .stat-delta { font-size: 0.8rem; margin-top: 0.2rem; }
+  .stat-delta.pos { color: var(--success); }
+  .stat-delta.neg { color: var(--danger); }
+
+  /*───── section card ─────*/
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: var(--shadow); margin-bottom: 1.5rem; overflow: hidden;
+  }
+  .card-header {
+    padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .card-title { font-size: 1rem; font-weight: 600; color: var(--ink); }
+  .card-body { padding: 1.25rem; }
+
+  /*───── buttons ─────*/
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.5rem;
+    border: 1px solid transparent; border-radius: var(--radius);
+    font-size: 0.875rem; font-weight: 500; padding: 0.55rem 1rem;
+    cursor: pointer; transition: all 0.15s; font-family: inherit;
+  }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #fff; border-color: transparent; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-secondary { background: var(--paper); color: var(--ink); border-color: var(--border); }
+  .btn-secondary:hover:not(:disabled) { background: #f1f5f9; }
+  .btn-danger { background: var(--danger-pale); color: var(--danger); border-color: transparent; }
+  .btn-danger:hover:not(:disabled) { background: #fee2e2; }
+  .btn-sm { font-size: 0.8rem; padding: 0.4rem 0.75rem; }
+  .btn-group { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+
+  /*───── tables ─────*/
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+  th {
+    text-align: left; font-weight: 600; font-size: 0.75rem; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--muted-light); padding: 0.875rem 1rem; border-bottom: 1px solid var(--border);
+  }
+  td { padding: 0.875rem 1rem; border-bottom: 1px solid var(--border); color: var(--ink); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover { background: #f8fafc; }
+  .badge {
+    display: inline-block; font-size: 0.72rem; font-weight: 600; padding: 0.2rem 0.65rem;
+    border-radius: 999px; text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .badge-open { background: var(--accent-pale); color: var(--accent); }
+  .badge-closed { background: #f0fdf4; color: var(--success); }
+  .badge-pending { background: var(--warning-pale); color: var(--warning); }
+  .money { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
+  .text-muted { color: var(--muted); }
+  .text-danger { color: var(--danger); font-size: 0.8rem; }
+
+  /*───── forms ─────*/
+  .form-grid { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+  @media (min-width: 640px) { .form-grid { grid-template-columns: 1fr 1fr; } }
+  .field { display: flex; flex-direction: column; gap: 0.4rem; }
+  .field label { font-size: 0.8rem; font-weight: 600; color: var(--ink); text-transform: uppercase; letter-spacing: 0.05em; }
+  .field input, .field select, .field textarea {
+    width: 100%; padding: 0.6rem 0.8rem; border: 1px solid var(--border);
+    border-radius: var(--radius); font-family: inherit; font-size: 0.9rem; color: var(--ink);
+    background: var(--surface); transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-pale);
+  }
+  .field-error { color: var(--danger); font-size: 0.75rem; margin-top: 0.2rem; display: none; }
+
+  /*───── modals ─────*/
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.35);
+    display: none; align-items: center; justify-content: center;
+    z-index: 100; padding: 1rem; backdrop-filter: blur(2px);
+  }
+  .overlay.open { display: flex; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; width: 100%; max-width: 480px;
+    max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow-lg);
+    animation: modalIn 0.2s ease;
+  }
+  @keyframes modalIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  .modal-header { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; }
+  .modal-title { font-size: 1.05rem; font-weight: 700; color: var(--ink); }
+  .modal-body { padding: 1.25rem; }
+  .modal-footer { padding: 1rem 1.25rem; border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 0.75rem; }
+
+  /*───── toasts ─────*/
+  #toast-container { position: fixed; top: 1.25rem; right: 1.25rem; z-index: 200;
+    display: flex; flex-direction: column; gap: 0.75rem; pointer-events: none; }
+  .toast { pointer-events: auto; display: flex; align-items: center; gap: 0.75rem;
+    background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--success);
+    border-radius: var(--radius); padding: 0.85rem 1rem; box-shadow: var(--shadow-lg);
+    font-size: 0.875rem; color: var(--ink); animation: toastIn 0.25s ease; min-width: 300px; }
+  .toast.error { border-left-color: var(--danger); }
+  .toast.warn { border-left-color: var(--warning); }
+  .toast-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
+  .toast.error .toast-dot { background: var(--danger); }
+  .toast.warn .toast-dot { background: var(--warning); }
+  @keyframes toastIn { from { transform: translateX(120%); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /*───── misc ─────*/
+  .empty { text-align: center; padding: 3rem 1rem; color: var(--muted); }
+  .empty-icon { font-size: 2.5rem; margin-bottom: 0.75rem; opacity: 0.5; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .nowrap { white-space: nowrap; }
+  .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+  .loading-bar { position: fixed; left: 0; top: 0; height: 3px; background: var(--accent);
+    width: 0%; z-index: 101; transition: width 0.2s; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<div class="loading-bar" id="loading-bar"></div>
+
+<!-- auth screen -->
+<div id="auth-screen" style="
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  background: var(--paper);">
+  <div style="width: 100%; max-width: 400px; padding: 0 1rem;">
+    <div class="card">
+      <div class="card-body" style="text-align: center;">
+        <div style="width: 48px; height: 48px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), #7c3aed);
+          color: #fff; display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem; font-weight: 800; font-size: 1.25rem;">
+          CS
+        </div>
+        <h2 style="font-size: 1.5rem; font-weight: 700; margin-bottom: 0.25rem;">Capital Support</h2>
+        <p style="color: var(--muted); margin-bottom: 1.5rem;">Loan management system. Sign in to continue.</p>
+        <div id="auth-error" style="background: var(--danger-pale); color: var(--danger); padding: 0.75rem 1rem;
+          border-radius: var(--radius); font-size: 0.875rem; margin-bottom: 1rem; display: none;"></div>
+        <form id="form-login" style="display: block;">
+          <div class="field">
+            <label>Email</label>
+            <input id="login-email" type="email" placeholder="you@domain.com" required autocomplete="email" />
+          </div>
+          <div class="field">
+            <label>Password</label>
+            <input id="login-password" type="password" placeholder="••••••••" required autocomplete="current-password" />
+          </div>
+          <button class="btn btn-primary" id="btn-login" style="width: 100%; margin-top: 0.5rem;">Sign in</button>
+        </form>
+        <p style="margin-top: 1.25rem; font-size: 0.875rem; color: var(--muted);">
+          Don't have an account? <span id="go-register" style="color: var(--accent); cursor: pointer; text-decoration: underline;">Create one</span>
+        </p>
+      </div>
+    </div>
+    <div id="form-register" style="display: none; margin-top: 1rem;">
+      <div class="card">
+        <div class="card-body" style="text-align: center;">
+          <h3 style="font-size: 1.15rem; font-weight: 700; margin-bottom: 0.5rem;">Create account</h3>
+          <p style="color: var(--muted); margin-bottom: 1.5rem; font-size: 0.875rem;">Join Capital Support</p>
+          <form id="form-register-form">
+            <div class="field">
+              <label>Full name</label>
+              <input id="reg-name" type="text" placeholder="Ravi Kumar" required />
+            </div>
+            <div class="field">
+              <label>Email</label>
+              <input id="reg-email" type="email" placeholder="you@domain.com" required />
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input id="reg-password" type="password" placeholder="••••••••" required />
+              <span class="field-error" id="reg-password-error">Password must be at least 8 characters</span>
+            </div>
+            <button class="btn btn-primary" id="btn-register" style="width: 100%; margin-top: 0.5rem;">Create account</button>
+          </form>
+          <p style="margin-top: 1.25rem; font-size: 0.875rem; color: var(--muted);">
+            Already have an account? <span id="go-login" style="color: var(--accent); cursor: pointer; text-decoration: underline;">Sign in</span>
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- app shell -->
+<div id="app-shell" style="display: none;">
+  <nav class="topbar">
+    <div class="topbar-left">
+      <button class="menu-btn" id="menu-btn" aria-label="Toggle menu">☰</button>
+      <div class="brand">
+        <img class="brand-mark" src="CS-logo-Photoroom.png" alt="Capital Support logo" />
+        <div>Capital Support</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="user-chip">
+        <div class="avatar" id="avatar">U</div>
+        <span id="user-name">User</span>
+      </div>
+      <button class="btn-logout" id="btn-logout">Sign out</button>
+    </div>
+  </nav>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-inner">
+        <ul class="nav-list">
+          <li><button class="nav-item active" id="nav-dashboard" onclick="showPage('dashboard')">📊 Dashboard</button></li>
+          <li><button class="nav-item" id="nav-customers" onclick="showPage('customers')">👥 Customers</button></li>
+          <li><button class="nav-item" id="nav-loans" onclick="showPage('loans')">💰 Loans</button></li>
+          <li><button class="nav-item" id="nav-payments" onclick="showPage('payments')">💳 Payments</button></li>
+        </ul>
+        <div class="sidebar-footer">Capital Support v1.0<br>Secure loan management</div>
+      </div>
+    </aside>
+    <div class="mobile-backdrop" id="mobile-backdrop" onclick="toggleSidebar(false)"></div>
+
+    <main class="main">
+      <!-- Dashboard -->
+      <section class="page active" id="page-dashboard">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Dashboard</div>
+            <div class="page-sub">Overview of your lending portfolio</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="showPage('customers')">Add Customer</button>
+        </div>
+        <div class="stats">
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Customers</div><div class="stat-delta pos" id="delta-customers">+0%</div></div>
+            <div class="stat-value" id="stat-customers">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Total Loans</div><div class="stat-delta pos" id="delta-loans">+0%</div></div>
+            <div class="stat-value" id="stat-loans">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Active Loans</div><div class="stat-delta neg" id="delta-active">0</div></div>
+            <div class="stat-value" id="stat-active">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-row"><div class="stat-label">Outstanding</div><div class="stat-delta neg" id="delta-outstanding">₹0</div></div>
+            <div class="stat-value" id="stat-outstanding">₹0</div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div class="card-title">Recent Activity</div></div>
+          <div class="card-body">
+            <div class="empty"><div class="empty-icon">📭</div><div>No activity yet. Add a customer and create a loan to get started.</div></div>
+            <table id="activity-table" class="hidden">
+              <thead><tr><th>Time</th><th>Action</th><th>Details</th></tr></thead>
+              <tbody id="activity-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Customers -->
+      <section class="page" id="page-customers">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Customers</div>
+            <div class="page-sub">Manage your borrower profiles</div>
+          </div>
+          <button class="btn btn-primary" onclick="openCustomerModal()">+ Add Customer</button>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <div class="table-wrap">
+              <table id="customers-table">
+                <thead><tr>
+                  <th>Name</th><th>Phone</th><th>Loans</th><th>Outstanding</th><th>Joined</th><th>Actions</th>
+                </tr></thead>
+                <tbody id="customers-body"></tbody>
+              </table>
+            </div>
+            <div id="customers-empty" class="empty hidden">
+              <div class="empty-icon">👥</div>
+              <div>No customers yet. Add your first customer.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Loans -->
+      <section class="page" id="page-loans">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Loans</div>
+            <div class="page-sub">Track every loan and its repayments</div>
+          </div>
+          <button class="btn btn-primary" onclick="openLoanModal()">+ New Loan</button>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <div class="table-wrap">
+              <table id="loans-table">
+                <thead><tr>
+                  <th>Customer</th><th>Amount</th><th>Rate</th><th>Term</th><th>Remaining</th><th>Status</th><th>Actions</th>
+                </tr></thead>
+                <tbody id="loans-body"></tbody>
+              </table>
+            </div>
+            <div id="loans-empty" class="empty hidden">
+              <div class="empty-icon">💰</div>
+              <div>No loans yet. Create a loan for a customer.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Payments -->
+      <section class="page" id="page-payments">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Payments</div>
+            <div class="page-sub">Record repayments against loans</div>
+          </div>
+          <button class="btn btn-primary" onclick="openPaymentModal()">+ Record Payment</button>
+        </div>
+        <div class="card">
+          <div class="card-body">
+            <div class="table-wrap">
+              <table id="payments-table">
+                <thead><tr>
+                  <th>Customer</th><th>Loan</th><th>Amount</th><th>Principal</th><th>Date</th><th>Actions</th>
+                </tr></thead>
+                <tbody id="payments-body"></tbody>
+              </table>
+            </div>
+            <div id="payments-empty" class="empty hidden">
+              <div class="empty-icon">💳</div>
+              <div>No payments recorded yet.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- modals -->
+<div class="overlay" id="overlay-customer" onclick="if(event.target===this) closeCustomerModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="customer-modal-title">Add Customer</div>
+      <button class="btn btn-secondary btn-sm" onclick="closeCustomerModal()">Close</button>
+    </div>
+    <div class="modal-body">
+      <form id="form-customer" onsubmit="saveCustomer(event)">
+        <input type="hidden" id="customer-editing-id" />
+        <div class="field">
+          <label>Full name</label>
+          <input id="customer-name" type="text" required />
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Phone</label>
+            <input id="customer-phone" type="tel" />
+          </div>
+          <div class="field">
+            <label>Address</label>
+            <input id="customer-address" type="text" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Notes</label>
+          <textarea id="customer-notes" rows="3"></textarea>
+        </div>
+        <div class="field-error" id="customer-error"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeCustomerModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btn-customer-save">Save Customer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-loan" onclick="if(event.target===this) closeLoanModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">New Loan</div>
+      <button class="btn btn-secondary btn-sm" onclick="closeLoanModal()">Close</button>
+    </div>
+    <div class="modal-body">
+      <form id="form-loan" onsubmit="saveLoan(event)">
+        <input type="hidden" id="loan-editing-id" />
+        <div class="field">
+          <label>Customer</label>
+          <select id="loan-customer" required></select>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Amount (₹)</label>
+            <input id="loan-amount" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="field">
+            <label>Interest rate (%)</label>
+            <input id="loan-rate" type="number" step="0.01" min="0" max="100" value="0" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Term (months)</label>
+          <input id="loan-term" type="number" min="1" max="360" value="12" />
+        </div>
+        <div class="field-error" id="loan-error"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeLoanModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btn-loan-save">Create Loan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-payment" onclick="if(event.target===this) closePaymentModal()">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">Record Payment</div>
+      <button class="btn btn-secondary btn-sm" onclick="closePaymentModal()">Close</button>
+    </div>
+    <div class="modal-body">
+      <form id="form-payment" onsubmit="savePayment(event)">
+        <div class="field">
+          <label>Loan</label>
+          <select id="payment-loan" required></select>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Amount (₹)</label>
+            <input id="payment-amount" type="number" step="0.01" min="0" required />
+          </div>
+          <div class="field">
+            <label>Date</label>
+            <input id="payment-date" type="date" required />
+          </div>
+        </div>
+        <div class="field-error" id="payment-error"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closePaymentModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="btn-payment-save">Record Payment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-confirm" onclick="if(event.target===this) closeConfirm()">
+  <div class="modal" style="max-width: 420px;">
+    <div class="modal-header">
+      <div class="modal-title">Confirm Delete</div>
+      <button class="btn btn-secondary btn-sm" onclick="closeConfirm()">Cancel</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirm-text" style="color: var(--muted); margin-bottom: 0;"></p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeConfirm()">Cancel</button>
+      <button type="button" class="btn btn-danger" id="btn-confirm-ok" style="background: var(--danger); color: #fff; border-color: transparent;">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/*────────────────────────── state ──────────────────────────*/
+let csrfToken = null;
+let currentUser = null;
+let customers = [];
+let loans = [];
+let payments = [];
+let confirmAction = null;
+
+/*────────────────────────── api ──────────────────────────*/
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', ...opts.headers };
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  showLoading(true);
+  try {
+    const res = await fetch('/api' + path, { ...opts, headers, credentials: 'include' });
+    if (res.status === 401) { showAuth(); return null; }
+    if (res.status === 403) { throw new Error('Session expired or invalid CSRF token. Please sign in again.'); }
+    if (res.status === 429) { throw new Error('Too many requests. Try again later.'); }
+    const ct = res.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await res.json() : await res.text();
+    if (!res.ok) throw new Error(data.error || data.message || 'Request failed');
+    return data;
+  } finally {
+    showLoading(false);
+  }
+}
+
+/*────────────────────────── auth ──────────────────────────*/
+function showAuth() {
+  document.getElementById('auth-screen').style.display = 'flex';
+  document.getElementById('app-shell').style.display = 'none';
+  currentUser = null; csrfToken = null;
+  document.cookie = 'capital_session=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT;';
+  document.cookie = 'capital_csrf=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT;';
+}
+function showApp() {
+  document.getElementById('auth-screen').style.display = 'none';
+  document.getElementById('app-shell').style.display = 'block';
+}
+async function handleLogin(e) {
+  e.preventDefault();
+  setBtnBusy('btn-login', true);
+  document.getElementById('auth-error').style.display = 'none';
+  try {
+    const data = await api('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: document.getElementById('login-email').value,
+        password: document.getElementById('login-password').value
+      })
+    });
+    if (!data) return;
+    currentUser = data.user;
+    csrfToken = data.csrf_token || null;
+    document.getElementById('user-name').textContent = currentUser.name || currentUser.email;
+    document.getElementById('avatar').textContent = (currentUser.name || currentUser.email).charAt(0).toUpperCase();
+    showApp();
+    showPage('dashboard');
+    loadDashboard();
+  } catch (err) {
+    document.getElementById('auth-error').textContent = err.message;
+    document.getElementById('auth-error').style.display = 'block';
+  } finally { setBtnBusy('btn-login', false); }
+}
+async function handleRegister(e) {
+  e.preventDefault();
+  setBtnBusy('btn-register', true);
+  document.getElementById('auth-error').style.display = 'none';
+  document.getElementById('reg-password-error').style.display = 'none';
+  try {
+    const data = await api('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: document.getElementById('reg-name').value,
+        email: document.getElementById('reg-email').value,
+        password: document.getElementById('reg-password').value
+      })
+    });
+    if (!data) return;
+    currentUser = data.user;
+    csrfToken = data.csrf_token || null;
+    document.getElementById('user-name').textContent = currentUser.name || currentUser.email;
+    document.getElementById('avatar').textContent = (currentUser.name || currentUser.email).charAt(0).toUpperCase();
+    showApp();
+    showPage('dashboard');
+    loadDashboard();
+  } catch (err) {
+    if (err.message.includes('8 characters')) {
+      document.getElementById('reg-password-error').style.display = 'block';
+    } else {
+      document.getElementById('auth-error').textContent = err.message;
+      document.getElementById('auth-error').style.display = 'block';
+    }
+  } finally { setBtnBusy('btn-register', false); }
+}
+async function handleLogout() {
+  await api('/auth/logout', { method: 'POST' });
+  showAuth();
+}
+function setBtnBusy(id, busy) {
+  const b = document.getElementById(id);
+  if (busy) { b.innerHTML = '<span class="spinner"></span>'; b.disabled = true; }
+  else { b.disabled = false; b.textContent = b.dataset.label || b.textContent; }
+}
+function initBtnLabels() {
+  document.querySelectorAll('button').forEach(b => { if (!b.dataset.label) b.dataset.label = b.textContent; });
+}
+
+/*────────────────────────── bootstrap ──────────────────────────*/
+window.addEventListener('DOMContentLoaded', () => {
+  initBtnLabels();
+  document.getElementById('form-login').onsubmit = handleLogin;
+  document.getElementById('form-register').onsubmit = handleRegister;
+  document.getElementById('form-register-form').onsubmit = handleRegister;
+  document.getElementById('btn-logout').onclick = handleLogout;
+  document.getElementById('menu-btn').onclick = () => toggleSidebar();
+  document.getElementById('mobile-backdrop').onclick = () => toggleSidebar(false);
+  document.getElementById('go-register').onclick = () => { document.getElementById('form-login').style.display = 'none'; document.getElementById('form-register').style.display = 'block'; };
+  document.getElementById('go-login').onclick = () => { document.getElementById('form-register').style.display = 'none'; document.getElementById('form-login').style.display = 'block'; };
+
+  // check session
+  fetch('/api/auth/me', { credentials: 'include' })
+    .then(r => r.ok ? r.json() : Promise.reject())
+    .then(d => {
+      if (d && d.user) {
+        currentUser = d.user;
+        document.getElementById('user-name').textContent = currentUser.name || currentUser.email;
+        document.getElementById('avatar').textContent = (currentUser.name || currentUser.email).charAt(0).toUpperCase();
+        showApp();
+        showPage('dashboard');
+        loadDashboard();
+      } else showAuth();
+    })
+    .catch(() => showAuth());
+});
+
+/*────────────────────────── ui helpers ──────────────────────────*/
+function showPage(name) {
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('nav-' + name).classList.add('active');
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + name).classList.add('active');
+  toggleSidebar(false);
+  if (name === 'dashboard') loadDashboard();
+  else if (name === 'customers') loadCustomers();
+  else if (name === 'loans') loadLoans();
+  else if (name === 'payments') loadPayments();
+}
+function toggleSidebar(open) {
+  const s = document.getElementById('sidebar');
+  const b = document.getElementById('mobile-backdrop');
+  if (open === undefined) open = !s.classList.contains('open');
+  if (open) { s.classList.add('open'); b.classList.add('visible'); }
+  else { s.classList.remove('open'); b.classList.remove('visible'); }
+}
+function showLoading(on) {
+  document.getElementById('loading-bar').style.width = on ? '50%' : '100%';
+  if (!on) setTimeout(() => { document.getElementById('loading-bar').style.width = '0%'; }, 250);
+}
+function toast(msg, type = 'success') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.innerHTML = '<div class="toast-dot"></div><span>' + escapeHtml(msg) + '</span>';
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+function escapeHtml(str) {
+  if (str == null) return '';
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+}
+function fmtMoney(n) { return '₹' + Number(n || 0).toFixed(2); }
+function fmtDate(s) { if (!s) return '-'; return String(s).slice(0, 10); }
+
+/*────────────────────────── load data ──────────────────────────*/
+async function loadDashboard() {
+  try {
+    const [d, c, l, p] = await Promise.all([
+      api('/dashboard'), api('/customers'), api('/loans'), api('/payments')
+    ]);
+    if (d === null) return;
+    customers = c || []; loans = l || []; payments = p || [];
+    document.getElementById('stat-customers').textContent = d.customers || 0;
+    document.getElementById('stat-loans').textContent = d.loans || 0;
+    document.getElementById('stat-active').textContent = d.active_loans || 0;
+    document.getElementById('stat-outstanding').textContent = fmtMoney(d.total_outstanding || 0);
+    document.getElementById('delta-outstanding').textContent = fmtMoney(d.total_paid || 0) + ' paid';
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function loadCustomers() {
+  customers = await api('/customers') || [];
+  renderCustomers();
+}
+function renderCustomers() {
+  const tb = document.getElementById('customers-body');
+  const empty = document.getElementById('customers-empty');
+  tb.innerHTML = '';
+  if (customers.length === 0) { tb.classList.add('hidden'); empty.classList.remove('hidden'); return; }
+  tb.classList.remove('hidden'); empty.classList.add('hidden');
+  const loanMap = {}; const outMap = {};
+  loans.forEach(l => { loanMap[l.customer_id] = (loanMap[l.customer_id] || 0) + 1; outMap[l.customer_id] = (outMap[l.customer_id] || 0) + Number(l.principal_remaining || 0); });
+  customers.forEach(c => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><div class="cut" title="' + escapeHtml(c.name) + '"><strong>' + escapeHtml(c.name) + '</strong></div></td>' +
+      '<td class="text-muted">' + escapeHtml(c.phone || '-') + '</td>' +
+      '<td>' + (loanMap[c.id] || 0) + '</td>' +
+      '<td><span class="money">' + fmtMoney(outMap[c.id] || 0) + '</span></td>' +
+      '<td class="text-muted">' + fmtDate(c.created_at) + '</td>' +
+      '<td><div class="btn-group">' +
+      '<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openCustomerModal(' + c.id + ')">Edit</button>' +
+      '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation(); deleteCustomer(' + c.id + ',\'' + escapeHtml(c.name) + '\')">Delete</button>' +
+      '</div></td>';
+    tb.appendChild(tr);
+  });
+}
+
+/*────────────────────────── customer CRUD ──────────────────────────*/
+function openCustomerModal(id) {
+  const form = document.getElementById('form-customer');
+  form.reset();
+  document.getElementById('customer-editing-id').value = id || '';
+  document.getElementById('customer-modal-title').textContent = id ? 'Edit Customer' : 'Add Customer';
+  document.getElementById('btn-customer-save').textContent = id ? 'Update Customer' : 'Save Customer';
+  document.getElementById('customer-error').style.display = 'none';
+  if (id) {
+    const c = customers.find(x => x.id === id);
+    document.getElementById('customer-name').value = c.name || '';
+    document.getElementById('customer-phone').value = c.phone || '';
+    document.getElementById('customer-address').value = c.address || '';
+    document.getElementById('customer-notes').value = c.notes || '';
+  }
+  document.getElementById('overlay-customer').classList.add('open');
+}
+function closeCustomerModal() { document.getElementById('overlay-customer').classList.remove('open'); }
+async function saveCustomer(e) {
+  e.preventDefault();
+  const id = document.getElementById('customer-editing-id').value;
+  const btn = document.getElementById('btn-customer-save');
+  btn.dataset.label = btn.textContent;
+  setBtnBusy('btn-customer-save', true);
+  document.getElementById('customer-error').style.display = 'none';
+  try {
+    const body = {
+      name: document.getElementById('customer-name').value,
+      phone: document.getElementById('customer-phone').value || null,
+      address: document.getElementById('customer-address').value || null,
+      notes: document.getElementById('customer-notes').value || null
+    };
+    if (id) await api('/customers/' + id, { method: 'PUT', body: JSON.stringify(body) });
+    else await api('/customers', { method: 'POST', body: JSON.stringify(body) });
+    closeCustomerModal();
+    toast(id ? 'Customer updated.' : 'Customer added.', 'success');
+    await loadCustomers();
+    loadDashboard();
+  } catch (err) { document.getElementById('customer-error').textContent = err.message; document.getElementById('customer-error').style.display = 'block'; }
+  finally { setBtnBusy('btn-customer-save', false); }
+}
+async function deleteCustomer(id, name) {
+  document.getElementById('confirm-text').textContent = 'Permanently delete customer "' + escapeHtml(name) + '" and all their loans & payments?';
+  confirmAction = async () => {
+    await api('/customers/' + id, { method: 'DELETE' });
+    toast('Customer deleted.', 'success');
+    closeConfirm();
+    await loadCustomers();
+    loadDashboard();
+  };
+  document.getElementById('overlay-confirm').classList.add('open');
+}
+
+/*────────────────────────── loans ──────────────────────────*/
+async function loadLoans() {
+  loans = await api('/loans') || [];
+  renderLoans();
+  fillCustomerSelect();
+}
+function renderLoans() {
+  const tb = document.getElementById('loans-body');
+  const empty = document.getElementById('loans-empty');
+  tb.innerHTML = '';
+  if (loans.length === 0) { tb.classList.add('hidden'); empty.classList.remove('hidden'); return; }
+  tb.classList.remove('hidden'); empty.classList.add('hidden');
+  const custMap = {}; customers.forEach(c => custMap[c.id] = c.name);
+  loans.forEach(l => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td><div class="cut" title="' + escapeHtml(custMap[l.customer_id] || '-') + '">' + escapeHtml(custMap[l.customer_id] || '-') + '</div></td>' +
+      '<td><span class="money">' + fmtMoney(l.amount) + '</span></td>' +
+      '<td class="text-muted">' + Number(l.interest_rate || 0).toFixed(2) + '%</td>' +
+      '<td class="text-muted">' + l.term_months + ' mo</td>' +
+      '<td><span class="money">' + fmtMoney(l.principal_remaining) + '</span></td>' +
+      '<td><span class="badge ' + (l.is_closed ? 'badge-closed' : 'badge-open') + '">' + (l.is_closed ? 'Closed' : 'Open') + '</span></td>' +
+      '<td><div class="btn-group">' +
+      '<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); openLoanModal(' + l.id + ')">Edit</button>' +
+      '<button class="btn btn-danger btn-sm" onclick="event.stopPropagation(); deleteLoan(' + l.id + ')">Delete</button>' +
+      '</div></td>';
+    tb.appendChild(tr);
+  });
+}
+function openLoanModal(id) {
+  const form = document.getElementById('form-loan');
+  form.reset();
+  document.getElementById('loan-editing-id').value = id || '';
+  document.getElementById('btn-loan-save').textContent = id ? 'Update Loan' : 'Create Loan';
+  document.getElementById('loan-error').style.display = 'none';
+  if (id) {
+    const l = loans.find(x => x.id === id);
+    document.getElementById('loan-customer').value = l.customer_id;
+    document.getElementById('loan-amount').value = l.amount;
+    document.getElementById('loan-rate').value = l.interest_rate;
+    document.getElementById('loan-term').value = l.term_months;
+  }
+  document.getElementById('overlay-loan').classList.add('open');
+}
+function closeLoanModal() { document.getElementById('overlay-loan').classList.remove('open'); }
+async function saveLoan(e) {
+  e.preventDefault();
+  const id = document.getElementById('loan-editing-id').value;
+  const btn = document.getElementById('btn-loan-save');
+  btn.dataset.label = btn.textContent;
+  setBtnBusy('btn-loan-save', true);
+  document.getElementById('loan-error').style.display = 'none';
+  try {
+    const body = {
+      customer_id: Number(document.getElementById('loan-customer').value),
+      amount: Number(document.getElementById('loan-amount').value),
+      interest_rate: Number(document.getElementById('loan-rate').value || 0),
+      term_months: Number(document.getElementById('loan-term').value || 12)
+    };
+    if (id) await api('/loans/' + id, { method: 'PUT', body: JSON.stringify(body) });
+    else await api('/loans', { method: 'POST', body: JSON.stringify(body) });
+    closeLoanModal();
+    toast(id ? 'Loan updated.' : 'Loan created.', 'success');
+    await loadLoans();
+    loadDashboard();
+  } catch (err) { document.getElementById('loan-error').textContent = err.message; document.getElementById('loan-error').style.display = 'block'; }
+  finally { setBtnBusy('btn-loan-save', false); }
+}
+async function deleteLoan(id) {
+  if (!confirm('Delete this loan?')) return;
+  try {
+    await api('/loans/' + id, { method: 'DELETE' });
+    toast('Loan deleted.', 'success');
+    await loadLoans();
+    loadDashboard();
+  } catch (e) { toast(e.message, 'error'); }
+}
+function fillCustomerSelect() {
+  const sel = document.getElementById('loan-customer');
+  sel.innerHTML = customers.map(c => '<option value="' + c.id + '">' + escapeHtml(c.name) + '</option>').join('');
+}
+
+/*────────────────────────── payments ──────────────────────────*/
+async function loadPayments() {
+  payments = await api('/payments') || [];
+  renderPayments();
+  fillLoanSelect();
+}
+function renderPayments() {
+  const tb = document.getElementById('payments-body');
+  const empty = document.getElementById('payments-empty');
+  tb.innerHTML = '';
+  if (payments.length === 0) { tb.classList.add('hidden'); empty.classList.remove('hidden'); return; }
+  tb.classList.remove('hidden'); empty.classList.add('hidden');
+  const loanMap = {}; const custMap = {};
+  loans.forEach(l => { loanMap[l.id] = l.customer_id; custMap[l.customer_id] = customers.find(c => c.id === l.customer_id)?.name || '-'; });
+  payments.forEach(p => {
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td class="text-muted">' + escapeHtml(custMap[loanMap[p.loan_id]] || '-') + '</td>' +
+      '<td>Loan #' + p.loan_id + '</td>' +
+      '<td><span class="money">' + fmtMoney(p.amount) + '</span></td>' +
+      '<td><span class="money">' + fmtMoney(p.principal_portion) + '</span></td>' +
+      '<td class="text-muted">' + fmtDate(p.payment_date) + '</td>' +
+      '<td><button class="btn btn-danger btn-sm" onclick="event.stopPropagation(); deletePayment(' + p.id + ')">Delete</button></td>';
+    tb.appendChild(tr);
+  });
+}
+function openPaymentModal() {
+  document.getElementById('form-payment').reset();
+  document.getElementById('payment-error').style.display = 'none';
+  document.getElementById('payment-date').value = new Date().toISOString().slice(0, 10);
+  fillLoanSelect();
+  document.getElementById('overlay-payment').classList.add('open');
+}
+function closePaymentModal() { document.getElementById('overlay-payment').classList.remove('open'); }
+function fillLoanSelect() {
+  const sel = document.getElementById('payment-loan');
+  const openLoans = loans.filter(l => !l.is_closed);
+  sel.innerHTML = openLoans.map(l => {
+    const c = customers.find(x => x.id === l.customer_id);
+    return '<option value="' + l.id + '">' + escapeHtml(c ? c.name : '-') + ' — ' + fmtMoney(l.principal_remaining) + ' remaining</option>';
+  }).join('');
+}
+async function savePayment(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btn-payment-save');
+  btn.dataset.label = btn.textContent;
+  setBtnBusy('btn-payment-save', true);
+  document.getElementById('payment-error').style.display = 'none';
+  try {
+    const body = {
+      loan_id: Number(document.getElementById('payment-loan').value),
+      amount: Number(document.getElementById('payment-amount').value),
+      payment_date: document.getElementById('payment-date').value
+    };
+    await api('/payments', { method: 'POST', body: JSON.stringify(body) });
+    closePaymentModal();
+    toast('Payment recorded.', 'success');
+    await loadPayments();
+    await loadLoans();
+    loadDashboard();
+  } catch (err) { document.getElementById('payment-error').textContent = err.message; document.getElementById('payment-error').style.display = 'block'; }
+  finally { setBtnBusy('btn-payment-save', false); }
+}
+async function deletePayment(id) {
+  if (!confirm('Delete this payment?')) return;
+  try {
+    await api('/payments/' + id, { method: 'DELETE' });
+    toast('Payment removed.', 'success');
+    await loadPayments();
+    await loadLoans();
+    loadDashboard();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/*────────────────────────── confirm ──────────────────────────*/
+function closeConfirm() {
+  document.getElementById('overlay-confirm').classList.remove('open');
+  if (confirmAction) { confirmAction(); confirmAction = null; }
+}
+document.getElementById('btn-confirm-ok').onclick = closeConfirm;
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "capital-support",
+  "version": "1.0.0",
+  "description": "Capital Support - Loan Management System (Node.js, zero deps, Render-ready)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
