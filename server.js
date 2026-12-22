@@ -138,26 +138,26 @@ async function createSession(userId, res) {
 
   const id = randomBytes(32).toString('hex');
   const csrfToken = generateCsrfToken();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
   await query(
-    'INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES ($1, $2, $3, $4)',
-    [id, userId, csrfToken, expiresAt]
+    'INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES ($1, $2, $3, NOW() + ($4 * interval \'1 millisecond\'))',
+    [id, userId, csrfToken, SESSION_TTL_MS]
   );
 
-  const cookieOpts = `HttpOnly; Path=/; SameSite=Lax; Expires=${new Date(expiresAt).toUTCString()}${IS_PROD ? '; Secure' : ''}`;
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const cookieOpts = `HttpOnly; Path=/; SameSite=Lax; Expires=${expiresAt.toUTCString()}${IS_PROD ? '; Secure' : ''}`;
   res.setHeader('Set-Cookie', [
     `${COOKIE_NAME}=${id}; ${cookieOpts}`,
     `${CSRF_COOKIE}=${csrfToken}; Path=/; SameSite=Lax${IS_PROD ? '; Secure' : ''}`
   ]);
-  return { id, csrfToken, expiresAt };
+  return { id, csrfToken, expiresAt: expiresAt.toISOString() };
 }
 
 async function getSession(sessionId) {
   return await queryOne(
     `SELECT s.id, s.user_id, s.csrf_token, s.expires_at, u.email, u.name, u.role, u.email_verified
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.id = $1 AND s.expires_at > $2`,
-    [sessionId, new Date().toISOString()]
+     WHERE s.id = $1 AND s.expires_at > NOW()`,
+    [sessionId]
   );
 }
 
@@ -166,7 +166,7 @@ async function deleteSession(sessionId) {
 }
 
 async function cleanupSessions() {
-  await query('DELETE FROM sessions WHERE expires_at <= $1', [new Date().toISOString()]);
+  await query('DELETE FROM sessions WHERE expires_at <= NOW()');
 }
 
 function parseCookies(cookieHeader) {
@@ -260,8 +260,8 @@ async function requireAuth(req) {
   if (!session) return null;
   // sliding expiry
   await query(
-    'UPDATE sessions SET expires_at = $1 WHERE id = $2',
-    [new Date(Date.now() + SESSION_TTL_MS).toISOString(), sessionId]
+    'UPDATE sessions SET expires_at = NOW() + ($1 * interval \'1 millisecond\') WHERE id = $2',
+    [SESSION_TTL_MS, sessionId]
   );
   return {
     id: session.user_id,
