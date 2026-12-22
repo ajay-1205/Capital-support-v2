@@ -1,9 +1,9 @@
 # Capital Support v2 — Loan Management System
 
-A modern, fast, and intuitive loan management system built with Node.js (zero dependencies) and SQLite. Manage customers, loans, and payments all in one place with a beautiful, responsive interface.
+A modern, fast, and intuitive loan management system built with Node.js and PostgreSQL. Manage customers, loans, and payments all in one place with a beautiful, responsive interface. Data persists across redeploys via Render-managed PostgreSQL.
 
 ![Node.js](https://img.shields.io/badge/Node.js-20+-green)
-![SQLite](https://img.shields.io/badge/Database-SQLite-blue)
+![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-blue)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 ![Render](https://img.shields.io/badge/Deploy-Render-47004b)
 
@@ -46,7 +46,7 @@ git clone https://github.com/YOUR_USERNAME/Capital-Support-v2.git
 cd Capital-Support-v2
 ```
 
-2. **Install dependencies** (none required — zero npm packages)
+2. **Install dependencies**
 ```bash
 npm install
 ```
@@ -95,7 +95,7 @@ PORT=3000 npm start
 ```
 Capital-Support-v2/
 ├── db/
-│   └── schema.sql          # SQLite schema (users, sessions, customers, loans, payments)
+│   └── schema.sql          # PostgreSQL schema (users, sessions, customers, loans, payments)
 ├── public/
 │   └── index.html          # Single-page frontend (auth + app shell + CRUD UI)
 ├── server.js               # Node.js HTTP server, API routes, auth, static serving
@@ -111,11 +111,11 @@ Capital-Support-v2/
 ## Database Schema
 
 ### Users
-- id (INTEGER PK)
+- id (SERIAL PK)
 - email (TEXT, unique)
 - name (TEXT)
 - password_hash (TEXT)
-- created_at
+- created_at (TIMESTAMP)
 
 ### Sessions
 - id (TEXT PK)
@@ -210,21 +210,30 @@ git commit -m "Initial commit"
 git push origin main
 ```
 
-2. **Create Render account** → https://render.com
+2. **Create Render PostgreSQL Database**
+   - Render Dashboard → **New > PostgreSQL Database**
+   - Copy the `External Database URL` (`DATABASE_URL`) from the Connect tab
 
-3. **Create Web Service**
+3. **Create Render account** → https://render.com
+
+4. **Create Web Service**
    - Connect GitHub repository (`Capital-Support-v2`)
    - Build Command: `npm install`
    - Start Command: `npm start`
    - Runtime: Node
    - Select Free plan
 
-4. **Deploy**
+5. **Add Environment Variables** in your web service settings:
+   - `DATABASE_URL` = the Postgres connection string from step 2
+   - `SESSION_SECRET` = a random 32+ character string
+   - `NODE_ENV` = `production`
+
+6. **Deploy**
    - Click "Create Web Service"
    - Wait for deployment to complete
    - Access your app at the provided Render URL
 
-⚠️ **Free tier note**: Apps spin down after inactivity (take ~30s to wake up).
+⚠️ **Free tier note**: Apps spin down after inactivity (take ~30s to wake up). Data persists across redeploys via PostgreSQL.
 
 ## Security
 
