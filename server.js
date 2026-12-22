@@ -342,11 +342,10 @@ async function handleApi(req, res) {
     if (existing) return badRequest(res, 'Email already exists. Try signing in instead.');
 
     const hash = hashPassword(password);
-    const verificationToken = randomBytes(32).toString('hex');
     const userRole = ADMIN_EMAIL && email === ADMIN_EMAIL ? 'admin' : 'user';
     const created = await queryOne(
-      'INSERT INTO users (email, password_hash, name, role, verification_token) VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name, role, email_verified',
-      [email, hash, name || null, userRole, verificationToken]
+      'INSERT INTO users (email, password_hash, name, role, email_verified) VALUES ($1, $2, $3, $4, TRUE) RETURNING id, email, name, role, email_verified',
+      [email, hash, name || null, userRole]
     );
     const session = await createSession(created.id, res);
     return json(res, 201, {
@@ -355,11 +354,10 @@ async function handleApi(req, res) {
         email: created.email,
         name: created.name,
         role: created.role,
-        email_verified: created.email_verified
+        email_verified: true
       },
       csrf_token: session.csrfToken,
-      verification_token: verificationToken,
-      message: userRole === 'admin' ? 'Admin account created. Please verify your email.' : 'Account created. Please verify your email before creating customers or loans.'
+      message: userRole === 'admin' ? 'Admin account created successfully.' : 'Account created successfully.'
     });
   }
 
@@ -369,8 +367,8 @@ async function handleApi(req, res) {
     if (!email || !password) return badRequest(res, 'Email and password are required');
 
     const user = await queryOne('SELECT * FROM users WHERE email = $1', [email]);
-    if (!user) return unauthorized(res);
-    if (!verifyPassword(password, user.password_hash)) return unauthorized(res);
+    if (!user) return badRequest(res, 'Email not found. Please check your email or create an account.');
+    if (!verifyPassword(password, user.password_hash)) return badRequest(res, 'Wrong password. Please try again.');
 
     await createSession(user.id, res);
     return json(res, 200, {
@@ -444,11 +442,6 @@ async function handleApi(req, res) {
 
   /*──── require auth for everything below ────*/
   if (!session) return unauthorized(res);
-
-  // Email verification required for data-modifying operations
-  if (STATE_CHANGING.has(method) && !session.email_verified && !isAdmin(session)) {
-    return json(res, 403, { error: 'Email not verified. Please verify your email before making changes.' });
-  }
 
   // CSRF protection on state-changing API calls
   if (STATE_CHANGING.has(method)) {

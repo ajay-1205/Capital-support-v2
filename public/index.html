@@ -345,17 +345,6 @@
             </div>
             <button class="btn btn-primary" id="btn-register" style="width: 100%; margin-top: 0.5rem;">Create account</button>
           </form>
-          <div id="register-verify-box" class="verification-box" style="display:none; margin-top:1rem">
-            <div style="font-weight:600; margin-bottom:0.5rem;">&#128271; Verify your email</div>
-            <div style="font-size:0.875rem; color:var(--muted); margin-bottom:0.5rem;">
-              A verification token has been generated. Use it to verify your email:
-            </div>
-            <div class="token-display" id="register-verify-token"></div>
-            <div style="margin-top:0.75rem">
-              <input id="verify-token-input" type="text" placeholder="Paste verification token" class="field-input" style="width:100%; padding:0.6rem 0.8rem; border:1px solid var(--border); border-radius:var(--radius); font-family:inherit;" />
-              <button class="btn btn-primary btn-sm" style="margin-top:0.5rem; width:100%" onclick="verifyEmailFromRegister()">Verify Email</button>
-            </div>
-          </div>
           <p style="margin-top: 1.25rem; font-size: 0.875rem; color: var(--muted);">
             Already have an account? <span id="go-login" style="color: var(--accent); cursor: pointer; text-decoration: underline;">Sign in</span>
           </p>
@@ -394,7 +383,6 @@
           <li><button class="nav-item" id="nav-loans" onclick="showPage('loans')">💰 Loans</button></li>
           <li><button class="nav-item" id="nav-payments" onclick="showPage('payments')">💳 Payments</button></li>
           <li id="admin-nav-item" style="display:none"><button class="nav-item" id="nav-admin" onclick="showPage('admin')">🛡️ Admin</button></li>
-          <li id="verify-nav-item" style="display:none"><button class="nav-item" id="nav-verify" onclick="showPage('verify')">&#128271; Verify Email</button></li>
         </ul>
         <div class="sidebar-footer">Capital Support v2<br>Secure loan management</div>
       </div>
@@ -508,33 +496,6 @@
               <div class="empty-icon">💳</div>
               <div>No payments recorded yet.</div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Verify Email -->
-      <section class="page" id="page-verify">
-        <div class="page-header">
-          <div>
-            <div class="page-title">Verify Email</div>
-            <div class="page-sub">Verify your email address to unlock all features</div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-body">
-            <div class="verification-box" id="verify-status-box" style="display:none">
-              <div id="verify-status-message"></div>
-            </div>
-            <div class="field">
-              <label>Verification Token</label>
-              <input id="verify-token" type="text" placeholder="Paste your verification token" />
-              <span class="field-error" id="verify-error"></span>
-            </div>
-            <button class="btn btn-primary" onclick="verifyEmail()">Verify Email</button>
-            <button class="btn btn-secondary" onclick="resendVerification()" style="margin-left:0.5rem">Resend Token</button>
-            <p style="margin-top:1rem; font-size:0.875rem; color:var(--muted)">
-              Check your email (or the registration success page) for your verification token.
-            </p>
           </div>
         </div>
       </section>
@@ -802,16 +763,10 @@ function updateUserUI(user) {
   document.getElementById('user-role-badge').style.color = user.role === 'admin' ? 'var(--admin)' : 'var(--muted)';
 
   const adminNav = document.getElementById('admin-nav-item');
-  const verifyNav = document.getElementById('verify-nav-item');
   if (user.role === 'admin') {
     adminNav.style.display = 'block';
-    verifyNav.style.display = 'none';
-  } else if (!user.email_verified) {
-    adminNav.style.display = 'none';
-    verifyNav.style.display = 'block';
   } else {
     adminNav.style.display = 'none';
-    verifyNav.style.display = 'none';
   }
 }
 async function handleLogin(e) {
@@ -859,34 +814,15 @@ async function handleRegister(e) {
     if (!data) return;
     currentUser = data.user;
     csrfToken = data.csrf_token || getCookie('capital_csrf');
-    // Show verification box
-    document.getElementById('form-register-form').style.display = 'none';
-    const box = document.getElementById('register-verify-box');
-    box.style.display = 'block';
-    document.getElementById('register-verify-token').textContent = data.verification_token || '';
-    document.getElementById('verify-token-input').value = data.verification_token || '';
-    toast(data.message || 'Account created. Verify your email to continue.', 'warn');
+    updateUserUI(currentUser);
+    toast(data.message || 'Account created successfully.', 'success');
+    showApp();
+    showPage('dashboard');
+    loadDashboard();
   } catch (err) {
     document.getElementById('auth-error').textContent = err.message;
     document.getElementById('auth-error').style.display = 'block';
   } finally { setBtnBusy('btn-register', false); }
-}
-async function verifyEmailFromRegister() {
-  const token = document.getElementById('verify-token-input').value.trim();
-  if (!token) { toast('Please enter the verification token', 'error'); return; }
-  try {
-    await api('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) });
-    toast('Email verified successfully!', 'success');
-    const res = await api('/auth/me');
-    if (res && res.user) {
-      currentUser = res.user;
-      csrfToken = res.csrf_token || getCookie('capital_csrf');
-      updateUserUI(currentUser);
-      showApp();
-      showPage('dashboard');
-      loadDashboard();
-    }
-  } catch (err) { toast(err.message, 'error'); }
 }
 async function handleLogout() {
   await api('/auth/logout', { method: 'POST' });
@@ -917,12 +853,8 @@ window.addEventListener('DOMContentLoaded', () => {
         csrfToken = d.csrf_token || getCookie('capital_csrf');
         updateUserUI(currentUser);
         showApp();
-        if (!currentUser.email_verified) {
-          showPage('verify');
-        } else {
-          showPage('dashboard');
-          loadDashboard();
-        }
+        showPage('dashboard');
+        loadDashboard();
       } else showAuth();
     })
     .catch(() => showAuth());
@@ -941,7 +873,6 @@ function showPage(name) {
   else if (name === 'loans') loadLoans();
   else if (name === 'payments') loadPayments();
   else if (name === 'admin') loadAdmin();
-  else if (name === 'verify') { /* verify page loads via its own state */ }
 }
 function toggleSidebar(open) {
   const s = document.getElementById('sidebar');
@@ -950,40 +881,6 @@ function toggleSidebar(open) {
   if (open) { s.classList.add('open'); b.classList.add('visible'); }
   else { s.classList.remove('open'); b.classList.remove('visible'); }
 }
-function resendVerification() {
-  if (!currentUser) return;
-  api('/auth/resend-verification', { method: 'POST' })
-    .then(d => {
-      if (d && d.verification_token) {
-        document.getElementById('verify-token').value = d.verification_token;
-        toast('New verification token generated.', 'success');
-      }
-    })
-    .catch(e => toast(e.message, 'error'));
-}
-function verifyEmail() {
-  const token = document.getElementById('verify-token').value.trim();
-  if (!token) { toast('Please enter the verification token', 'error'); return; }
-  api('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) })
-    .then(d => {
-      if (d) {
-        toast('Email verified successfully!', 'success');
-        return api('/auth/me');
-      }
-    })
-    .then(d => {
-      if (d && d.user) {
-        currentUser = d.user;
-        csrfToken = d.csrf_token || getCookie('capital_csrf');
-        updateUserUI(currentUser);
-        showApp();
-        showPage('dashboard');
-        loadDashboard();
-      }
-    })
-    .catch(e => toast(e.message, 'error'));
-}
-
 /*────────────────────────── load data ──────────────────────────*/
 async function loadDashboard() {
   try {
