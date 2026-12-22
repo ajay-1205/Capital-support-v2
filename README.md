@@ -22,11 +22,11 @@ A modern, fast, and intuitive loan management system built with Node.js (zero de
 
 **Backend:**
 - [Node.js](https://nodejs.org/) - Runtime (v20+)
-- [`node:sqlite`](https://nodejs.org/api/sqlite.html) - Built-in SQLite database
+- [`pg`](https://github.com/brianc/node-postgres) (node-postgres) - PostgreSQL client
 - [`node:http`](https://nodejs.org/api/http.html) - Built-in HTTP server (no Express)
 - [`node:crypto`](https://nodejs.org/api/crypto.html) - PBKDF2 password hashing, CSRF tokens, session IDs
 
-**Database:** SQLite (single file, WAL mode)
+**Database:** PostgreSQL (managed, Render-ready — data persists across redeploys)
 
 **Frontend:** Vanilla JavaScript, HTML5, CSS3 (no framework dependencies)
 
@@ -189,11 +189,11 @@ GET    /api/health          - Health check
 
 All state-changing requests require an `X-CSRF-Token` header matching the `capital_csrf` cookie.
 
-## Environment Variables
+### Environment Variables
 
 ```env
 PORT=10000
-DB_PATH=./capital_support.db
+DATABASE_URL=postgresql://user:password@host:5432/dbname  # From your Render PostgreSQL service
 SESSION_SECRET=change-me-in-production-min-32-chars
 SESSION_TTL_DAYS=7
 NODE_ENV=production

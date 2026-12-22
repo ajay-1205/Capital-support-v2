@@ -1,15 +1,15 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { join, extname } from 'node:path';
-import { Database } from 'node:sqlite';
+import { Pool } from 'pg';
 import {
-  randomBytes, pbkdf2Sync, timingSafeEqual, createHmac
+  randomBytes, pbkdf2Sync, timingSafeEqual
 } from 'node:crypto';
 import { URL } from 'node:url';
 
 /*────────────────────────── config ──────────────────────────*/
 const PORT = Number(process.env.PORT) || 10000;
-const DB_PATH = process.env.DB_PATH || './capital_support.db';
+const DATABASE_URL = process.env.DATABASE_URL;
 const SESSION_SECRET = process.env.SESSION_SECRET || 'dev-secret-change-me-now';
 const COOKIE_NAME = 'capital_session';
 const CSRF_COOKIE = 'capital_csrf';
@@ -20,17 +20,56 @@ const PUBLIC_DIR = join(process.cwd(), 'public');
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
 const RATE_LIMIT_MAX = 10;
 
-let db;
-const rateStore = new Map();
+let pool;
+const rateStore = new Map(); // ip -> { count, resetAt }
 
-/*────────────────────────── database ──────────────────────────*/
+/*────────────────────────── database (PostgreSQL) ──────────────────────────*/
 async function initDb() {
-  db = new Database(DB_PATH);
-  await db.exec('PRAGMA journal_mode=WAL');
-  await db.exec('PRAGMA foreign_keys=ON');
+  if (!DATABASE_URL) {
+    throw new Error('DATABASE_URL environment variable is required. Set it to your Render PostgreSQL connection string.');
+  }
+
+  pool = new Pool({
+    connectionString: DATABASE_URL,
+    ssl: IS_PROD ? { rejectUnauthorized: false } : false
+  });
+
+  // Test connection
+  await pool.query('SELECT 1');
+
   const fs = await import('node:fs');
   const schema = fs.readFileSync(join(process.cwd(), 'db', 'schema.sql'), 'utf8');
-  await db.exec(schema);
+
+  // Run each statement individually (pg doesn't return multi-statement results nicely)
+  const statements = schema
+    .split(';')
+    .map(s => s.trim())
+    .filter(s => s.length > 0 && !s.startsWith('--') && !s.startsWith('PRAGMA'));
+
+  for (const stmt of statements) {
+    try {
+      await pool.query(stmt);
+    } catch (e) {
+      // Ignore "already exists" errors for idempotent re-runs
+      if (!e.message.includes('already exists') && !e.message.includes('relation "') && !e.message.includes('exists')) {
+        console.warn('Schema warning:', e.message);
+      }
+    }
+  }
+}
+
+async function query(sql, params = []) {
+  const result = await pool.query(sql, params);
+  return result.rows;
+}
+
+async function queryOne(sql, params = []) {
+  const result = await pool.query(sql, params);
+  return result.rows[0] || null;
+}
+
+async function endDb() {
+  if (pool) await pool.end();
 }
 
 /*────────────────────────── security helpers ──────────────────────────*/
@@ -73,15 +112,15 @@ function rateLimit(ip) {
 /*────────────────────────── session helpers ──────────────────────────*/
 async function createSession(userId, res) {
   // session fixation: delete any existing sessions for this user first
-  await db.prepare('DELETE FROM sessions WHERE user_id = $1').run({ $1: userId });
+  await query('DELETE FROM sessions WHERE user_id = $1', [userId]);
 
   const id = randomBytes(32).toString('hex');
   const csrfToken = generateCsrfToken();
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-  const stmt = db.prepare(
-    'INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES ($1, $2, $3, $4)'
+  await query(
+    'INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES ($1, $2, $3, $4)',
+    [id, userId, csrfToken, expiresAt]
   );
-  await stmt.run({ $1: id, $2: userId, $3: csrfToken, $4: expiresAt });
 
   const cookieOpts = `HttpOnly; Path=/; SameSite=Lax; Expires=${new Date(expiresAt).toUTCString()}${IS_PROD ? '; Secure' : ''}`;
   res.setHeader('Set-Cookie', [
@@ -92,22 +131,20 @@ async function createSession(userId, res) {
 }
 
 async function getSession(sessionId) {
-  const stmt = db.prepare(
+  return await queryOne(
     `SELECT s.id, s.user_id, s.csrf_token, s.expires_at, u.email, u.name
      FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.id = $1 AND s.expires_at > $2`
+     WHERE s.id = $1 AND s.expires_at > $2`,
+    [sessionId, new Date().toISOString()]
   );
-  return await stmt.get({ $1: sessionId, $2: new Date().toISOString() });
 }
 
 async function deleteSession(sessionId) {
-  await db.prepare('DELETE FROM sessions WHERE id = $1').run({ $1: sessionId });
+  await query('DELETE FROM sessions WHERE id = $1', [sessionId]);
 }
 
 async function cleanupSessions() {
-  await db.prepare('DELETE FROM sessions WHERE expires_at <= $1').run({
-    $1: new Date().toISOString()
-  });
+  await query('DELETE FROM sessions WHERE expires_at <= $1', [new Date().toISOString()]);
 }
 
 function parseCookies(cookieHeader) {
@@ -199,9 +236,10 @@ async function requireAuth(req) {
   if (!sessionId) return null;
   const session = await getSession(sessionId);
   if (!session) return null;
-  await db
-    .prepare('UPDATE sessions SET expires_at = $1 WHERE id = $2')
-    .run({ $1: new Date(Date.now() + SESSION_TTL_MS).toISOString(), $2: sessionId });
+  await query(
+    'UPDATE sessions SET expires_at = $1 WHERE id = $2',
+    [new Date(Date.now() + SESSION_TTL_MS).toISOString(), sessionId]
+  );
   return { id: session.user_id, email: session.email, name: session.name, csrfToken: session.csrf_token };
 }
 
@@ -245,14 +283,14 @@ async function handleApi(req, res) {
     if (!isStrongPassword(password)) return badRequest(res, 'Password must be at least 8 characters');
     if (name && name.length > 100) return badRequest(res, 'Name too long');
 
-    const existing = await db.prepare('SELECT id FROM users WHERE email = $1').get({ $1: email });
+    const existing = await queryOne('SELECT id FROM users WHERE email = $1', [email]);
     if (existing) return badRequest(res, 'Email already registered');
 
     const hash = hashPassword(password);
-    const stmt = db.prepare(
-      'INSERT INTO users (email, password_hash, name) VALUES ($1, $2, $3) RETURNING id, email, name'
+    const created = await queryOne(
+      'INSERT INTO users (email, password_hash, name) VALUES ($1, $2, $3) RETURNING id, email, name',
+      [email, hash, name || null]
     );
-    const created = await stmt.get({ $1: email, $2: hash, $3: name || null });
     await createSession(created.id, res);
     return json(res, 201, { user: { id: created.id, email: created.email, name: created.name } });
   }
@@ -262,7 +300,7 @@ async function handleApi(req, res) {
     const { email, password } = parseBody(raw);
     if (!email || !password) return badRequest(res, 'Email and password required');
 
-    const user = await db.prepare('SELECT * FROM users WHERE email = $1').get({ $1: email });
+    const user = await queryOne('SELECT * FROM users WHERE email = $1', [email]);
     if (!user || !verifyPassword(password, user.password_hash)) {
       return unauthorized(res);
     }
@@ -283,7 +321,7 @@ async function handleApi(req, res) {
   }
 
   if (path === '/api/health' && method === 'GET') {
-    return json(res, 200, { status: 'ok', service: 'capital-support' });
+    return json(res, 200, { status: 'ok', service: 'capital-support', db: 'postgresql' });
   }
 
   /*──── require auth for everything below ────*/
@@ -296,9 +334,10 @@ async function handleApi(req, res) {
 
   /*──── customers ────*/
   if (path === '/api/customers' && method === 'GET') {
-    const rows = await db
-      .prepare('SELECT * FROM customers WHERE user_id = $1 ORDER BY created_at DESC')
-      .all({ $1: session.id });
+    const rows = await query(
+      'SELECT * FROM customers WHERE user_id = $1 ORDER BY created_at DESC',
+      [session.id]
+    );
     return json(res, 200, rows);
   }
 
@@ -311,16 +350,10 @@ async function handleApi(req, res) {
     if (address && address.length > 200) return badRequest(res, 'Address too long');
     if (notes && notes.length > 1000) return badRequest(res, 'Notes too long');
 
-    const stmt = db.prepare(
-      'INSERT INTO customers (user_id, name, phone, address, notes) VALUES ($1,$2,$3,$4,$5) RETURNING *'
+    const c = await queryOne(
+      'INSERT INTO customers (user_id, name, phone, address, notes) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+      [session.id, name.trim(), phone ? phone.trim() : null, address ? address.trim() : null, notes ? notes.trim() : null]
     );
-    const c = await stmt.get({
-      $1: session.id,
-      $2: name.trim(),
-      $3: phone ? phone.trim() : null,
-      $4: address ? address.trim() : null,
-      $5: notes ? notes.trim() : null
-    });
     return json(res, 201, c);
   }
 
@@ -328,54 +361,37 @@ async function handleApi(req, res) {
   if (custMatch) {
     const id = Number(custMatch[1]);
     if (method === 'GET') {
-      const row = await db
-        .prepare('SELECT * FROM customers WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      const row = await queryOne('SELECT * FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
       if (!row) return notFound(res);
       return json(res, 200, row);
     }
     if (method === 'PUT') {
       const raw = await readBody(req);
       const { name, phone, address, notes } = parseBody(raw);
-      const exists = await db
-        .prepare('SELECT id FROM customers WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      const exists = await queryOne('SELECT id FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
       if (!exists) return notFound(res);
       if (name !== undefined && (!name || !name.trim())) return badRequest(res, 'Name is required');
-      await db
-        .prepare(
-          'UPDATE customers SET name=COALESCE($1,name), phone=COALESCE($2,phone), address=COALESCE($3,address), notes=COALESCE($4,notes) WHERE id=$5 AND user_id=$6'
-        )
-        .run({
-          $1: name ? name.trim() : undefined,
-          $2: phone !== undefined ? (phone ? phone.trim() : null) : undefined,
-          $3: address !== undefined ? (address ? address.trim() : null) : undefined,
-          $4: notes !== undefined ? (notes ? notes.trim() : null) : undefined,
-          $5: id,
-          $6: session.id
-        });
-      const row = await db
-        .prepare('SELECT * FROM customers WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      await query(
+        'UPDATE customers SET name=COALESCE($1,name), phone=COALESCE($2,phone), address=COALESCE($3,address), notes=COALESCE($4,notes) WHERE id=$5 AND user_id=$6',
+        [name ? name.trim() : null, phone !== undefined ? (phone ? phone.trim() : null) : null, address !== undefined ? (address ? address.trim() : null) : null, notes !== undefined ? (notes ? notes.trim() : null) : null, id, session.id]
+      );
+      const row = await queryOne('SELECT * FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
       return json(res, 200, row);
     }
     if (method === 'DELETE') {
-      const exists = await db
-        .prepare('SELECT id FROM customers WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      const exists = await queryOne('SELECT id FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
       if (!exists) return notFound(res);
-      await db.prepare('DELETE FROM customers WHERE id = $1 AND user_id = $2').run({ $1: id, $2: session.id });
+      await query('DELETE FROM customers WHERE id = $1 AND user_id = $2', [id, session.id]);
       return json(res, 200, { detail: 'Customer deleted' });
     }
   }
 
   /*──── loans ────*/
   if (path === '/api/loans' && method === 'GET') {
-    const rows = await db
-      .prepare(
-        'SELECT l.*, c.name AS customer_name FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.user_id = $1 ORDER BY l.created_at DESC'
-      )
-      .all({ $1: session.id });
+    const rows = await query(
+      'SELECT l.*, c.name AS customer_name FROM loans l JOIN customers c ON c.id = l.customer_id WHERE l.user_id = $1 ORDER BY l.created_at DESC',
+      [session.id]
+    );
     return json(res, 200, rows);
   }
 
@@ -390,22 +406,13 @@ async function handleApi(req, res) {
     const term = Number(term_months || 12);
     if (!term || term < 1 || term > 360) return badRequest(res, 'Term must be between 1 and 360 months');
 
-    const cust = await db
-      .prepare('SELECT id FROM customers WHERE id = $1 AND user_id = $2')
-      .get({ $1: customer_id, $2: session.id });
+    const cust = await queryOne('SELECT id FROM customers WHERE id = $1 AND user_id = $2', [customer_id, session.id]);
     if (!cust) return notFound(res);
 
-    const stmt = db.prepare(
-      'INSERT INTO loans (user_id, customer_id, amount, interest_rate, term_months, principal_remaining) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *'
+    const loan = await queryOne(
+      'INSERT INTO loans (user_id, customer_id, amount, interest_rate, term_months, principal_remaining) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *',
+      [session.id, customer_id, amt, rate, term, amt]
     );
-    const loan = await stmt.get({
-      $1: session.id,
-      $2: customer_id,
-      $3: amt,
-      $4: rate,
-      $5: term,
-      $6: amt
-    });
     return json(res, 201, loan);
   }
 
@@ -413,42 +420,26 @@ async function handleApi(req, res) {
   if (loanMatch) {
     const id = Number(loanMatch[1]);
     if (method === 'GET') {
-      const row = await db
-        .prepare('SELECT * FROM loans WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      const row = await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
       if (!row) return notFound(res);
       return json(res, 200, row);
     }
     if (method === 'PUT') {
       const raw = await readBody(req);
       const { amount, interest_rate, term_months, is_closed } = parseBody(raw);
-      const exists = await db
-        .prepare('SELECT id FROM loans WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      const exists = await queryOne('SELECT id FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
       if (!exists) return notFound(res);
-      await db
-        .prepare(
-          'UPDATE loans SET amount=COALESCE($1,amount), interest_rate=COALESCE($2,interest_rate), term_months=COALESCE($3,term_months), is_closed=COALESCE($4,is_closed) WHERE id=$5 AND user_id=$6'
-        )
-        .run({
-          $1: amount !== undefined ? Number(amount) : undefined,
-          $2: interest_rate !== undefined ? Number(interest_rate) : undefined,
-          $3: term_months !== undefined ? Number(term_months) : undefined,
-          $4: is_closed !== undefined ? (is_closed ? 1 : 0) : undefined,
-          $5: id,
-          $6: session.id
-        });
-      const row = await db
-        .prepare('SELECT * FROM loans WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      await query(
+        'UPDATE loans SET amount=COALESCE($1,amount), interest_rate=COALESCE($2,interest_rate), term_months=COALESCE($3,term_months), is_closed=COALESCE($4,is_closed) WHERE id=$5 AND user_id=$6',
+        [amount !== undefined ? Number(amount) : null, interest_rate !== undefined ? Number(interest_rate) : null, term_months !== undefined ? Number(term_months) : null, is_closed !== undefined ? Boolean(is_closed) : null, id, session.id]
+      );
+      const row = await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
       return json(res, 200, row);
     }
     if (method === 'DELETE') {
-      const exists = await db
-        .prepare('SELECT id FROM loans WHERE id = $1 AND user_id = $2')
-        .get({ $1: id, $2: session.id });
+      const exists = await queryOne('SELECT id FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
       if (!exists) return notFound(res);
-      await db.prepare('DELETE FROM loans WHERE id = $1 AND user_id = $2').run({ $1: id, $2: session.id });
+      await query('DELETE FROM loans WHERE id = $1 AND user_id = $2', [id, session.id]);
       return json(res, 200, { detail: 'Loan deleted' });
     }
   }
@@ -458,17 +449,15 @@ async function handleApi(req, res) {
     const loanId = url.searchParams.get('loan_id');
     let rows;
     if (loanId) {
-      rows = await db
-        .prepare(
-          'SELECT * FROM payments WHERE loan_id = $1 AND (SELECT user_id FROM loans WHERE id = $2) = $3 ORDER BY payment_date DESC'
-        )
-        .all({ $1: loanId, $2: loanId, $3: session.id });
+      rows = await query(
+        'SELECT * FROM payments WHERE loan_id = $1 AND (SELECT user_id FROM loans WHERE id = $2) = $3 ORDER BY payment_date DESC',
+        [loanId, loanId, session.id]
+      );
     } else {
-      rows = await db
-        .prepare(
-          'SELECT p.*, l.customer_id FROM payments p JOIN loans l ON l.id = p.loan_id WHERE l.user_id = $1 ORDER BY p.payment_date DESC'
-        )
-        .all({ $1: session.id });
+      rows = await query(
+        'SELECT p.*, l.customer_id FROM payments p JOIN loans l ON l.id = p.loan_id WHERE l.user_id = $1 ORDER BY p.payment_date DESC',
+        [session.id]
+      );
     }
     return json(res, 200, rows);
   }
@@ -480,9 +469,7 @@ async function handleApi(req, res) {
     const payAmt = Number(amount);
     if (!payAmt || payAmt <= 0) return badRequest(res, 'Amount must be greater than 0');
 
-    const loan = await db
-      .prepare('SELECT * FROM loans WHERE id = $1 AND user_id = $2')
-      .get({ $1: loan_id, $2: session.id });
+    const loan = await queryOne('SELECT * FROM loans WHERE id = $1 AND user_id = $2', [loan_id, session.id]);
     if (!loan) return notFound(res);
 
     const interestPortion = 0;
@@ -490,24 +477,16 @@ async function handleApi(req, res) {
     const newRemaining = Math.max(0, loan.principal_remaining - payAmt);
     const newTotalPaid = loan.total_paid + payAmt;
     const newPaymentsMade = loan.payments_made + 1;
-    const isClosed = newRemaining <= 0 ? 1 : 0;
+    const isClosed = newRemaining <= 0;
 
-    await db
-      .prepare(
-        'INSERT INTO payments (loan_id, amount, interest_portion, principal_portion, payment_date) VALUES ($1,$2,$3,$4,$5)'
-      )
-      .run({
-        $1: loan_id,
-        $2: payAmt,
-        $3: interestPortion,
-        $4: principalPortion,
-        $5: payment_date || new Date().toISOString().slice(0, 10)
-      });
-    await db
-      .prepare(
-        'UPDATE loans SET principal_remaining = $1, total_paid = $2, payments_made = $3, is_closed = $4 WHERE id = $5 AND user_id = $6'
-      )
-      .run({ $1: newRemaining, $2: newTotalPaid, $3: newPaymentsMade, $4: isClosed, $5: loan_id, $6: session.id });
+    await query(
+      'INSERT INTO payments (loan_id, amount, interest_portion, principal_portion, payment_date) VALUES ($1,$2,$3,$4,$5)',
+      [loan_id, payAmt, interestPortion, principalPortion, payment_date || new Date().toISOString().slice(0, 10)]
+    );
+    await query(
+      'UPDATE loans SET principal_remaining = $1, total_paid = $2, payments_made = $3, is_closed = $4 WHERE id = $5 AND user_id = $6',
+      [newRemaining, newTotalPaid, newPaymentsMade, isClosed, loan_id, session.id]
+    );
     return json(res, 201, { ok: true, remaining: newRemaining });
   }
 
@@ -515,40 +494,30 @@ async function handleApi(req, res) {
   if (payMatch) {
     const id = Number(payMatch[1]);
     if (method === 'DELETE') {
-      const row = await db
-        .prepare(
-          'SELECT p.id FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.id = $1 AND l.user_id = $2'
-        )
-        .get({ $1: id, $2: session.id });
+      const row = await queryOne(
+        'SELECT p.id FROM payments p JOIN loans l ON l.id = p.loan_id WHERE p.id = $1 AND l.user_id = $2',
+        [id, session.id]
+      );
       if (!row) return notFound(res);
-      await db.prepare('DELETE FROM payments WHERE id = $1').run({ $1: id });
+      await query('DELETE FROM payments WHERE id = $1', [id]);
       return json(res, 200, { detail: 'Payment deleted' });
     }
   }
 
   /*──── dashboard ────*/
   if (path === '/api/dashboard' && method === 'GET') {
-    const customerCount = await db
-      .prepare('SELECT COUNT(*) AS c FROM customers WHERE user_id = $1')
-      .get({ $1: session.id });
-    const loanCount = await db
-      .prepare('SELECT COUNT(*) AS c FROM loans WHERE user_id = $1')
-      .get({ $1: session.id });
-    const activeLoans = await db
-      .prepare("SELECT COUNT(*) AS c FROM loans WHERE user_id = $1 AND is_closed = 0")
-      .get({ $1: session.id });
-    const totalOutstanding = await db
-      .prepare("SELECT COALESCE(SUM(principal_remaining),0) AS s FROM loans WHERE user_id = $1")
-      .get({ $1: session.id });
-    const totalPaid = await db
-      .prepare("SELECT COALESCE(SUM(total_paid),0) AS s FROM loans WHERE user_id = $1")
-      .get({ $1: session.id });
+    const customerCount = await queryOne('SELECT COUNT(*) AS c FROM customers WHERE user_id = $1', [session.id]);
+    const loanCount = await queryOne('SELECT COUNT(*) AS c FROM loans WHERE user_id = $1', [session.id]);
+    const activeLoans = await queryOne("SELECT COUNT(*) AS c FROM loans WHERE user_id = $1 AND is_closed = FALSE", [session.id]);
+    const totalOutstanding = await queryOne("SELECT COALESCE(SUM(principal_remaining),0) AS s FROM loans WHERE user_id = $1", [session.id]);
+    const totalPaid = await queryOne("SELECT COALESCE(SUM(total_paid),0) AS s FROM loans WHERE user_id = $1", [session.id]);
+
     return json(res, 200, {
-      customers: customerCount.c,
-      loans: loanCount.c,
-      active_loans: activeLoans.c,
-      total_outstanding: totalOutstanding.s,
-      total_paid: totalPaid.s
+      customers: Number(customerCount?.c || 0),
+      loans: Number(loanCount?.c || 0),
+      active_loans: Number(activeLoans?.c || 0),
+      total_outstanding: Number(totalOutstanding?.s || 0),
+      total_paid: Number(totalPaid?.s || 0)
     });
   }
 
@@ -608,10 +577,16 @@ initDb()
   .then(() => cleanupSessions())
   .then(() => {
     server.listen(PORT, '0.0.0.0', () => {
-      console.log(`Capital Support listening on 0.0.0.0:${PORT}`);
+      console.log(`Capital Support v2 listening on 0.0.0.0:${PORT} (PostgreSQL)`);
     });
   })
   .catch((err) => {
-    console.error('Failed to start:', err);
+    console.error('Failed to start:', err.message);
     process.exit(1);
   });
+
+process.on('SIGTERM', async () => {
+  console.log('SIGTERM received, shutting down...');
+  await endDb();
+  server.close(() => process.exit(0));
+});
