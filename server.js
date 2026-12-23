@@ -385,8 +385,12 @@ async function handleApi(req, res) {
   }
 
   if (path === '/api/auth/logout' && method === 'POST') {
-    const cookies = parseCookies(req.headers.cookie);
-    if (cookies[COOKIE_NAME]) await deleteSession(cookies[COOKIE_NAME]);
+    try {
+      const cookies = parseCookies(req.headers.cookie);
+      if (cookies[COOKIE_NAME]) await deleteSession(cookies[COOKIE_NAME]);
+    } catch (e) {
+      // Ignore session deletion errors during logout
+    }
     clearSessionCookie(res);
     return json(res, 200, { ok: true });
   }
