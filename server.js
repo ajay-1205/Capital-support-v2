@@ -343,9 +343,10 @@ async function handleApi(req, res) {
 
     const hash = hashPassword(password);
     const userRole = ADMIN_EMAIL && email === ADMIN_EMAIL ? 'admin' : 'user';
+    const verificationToken = randomBytes(32).toString('hex');
     const created = await queryOne(
-      'INSERT INTO users (email, password_hash, name, role, email_verified) VALUES ($1, $2, $3, $4, TRUE) RETURNING id, email, name, role, email_verified',
-      [email, hash, name || null, userRole]
+      'INSERT INTO users (email, password_hash, name, role, email_verified, verification_token) VALUES ($1, $2, $3, $4, FALSE, $5) RETURNING id, email, name, role, email_verified',
+      [email, hash, name || null, userRole, verificationToken]
     );
     const session = await createSession(created.id, res);
     return json(res, 201, {
@@ -354,10 +355,11 @@ async function handleApi(req, res) {
         email: created.email,
         name: created.name,
         role: created.role,
-        email_verified: true
+        email_verified: false
       },
       csrf_token: session.csrfToken,
-      message: userRole === 'admin' ? 'Admin account created successfully.' : 'Account created successfully.'
+      verification_token: verificationToken,
+      message: userRole === 'admin' ? 'Admin account created. Please verify your email.' : 'Account created. Please verify your email to continue.'
     });
   }
 
@@ -442,6 +444,11 @@ async function handleApi(req, res) {
 
   /*──── require auth for everything below ────*/
   if (!session) return unauthorized(res);
+
+  // Email verification required for data-modifying operations
+  if (STATE_CHANGING.has(method) && !session.email_verified && !isAdmin(session)) {
+    return json(res, 403, { error: 'Email not verified. Please verify your email before making changes.' });
+  }
 
   // CSRF protection on state-changing API calls
   if (STATE_CHANGING.has(method)) {
